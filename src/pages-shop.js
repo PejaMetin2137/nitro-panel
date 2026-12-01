@@ -1,0 +1,516 @@
+/* =========================================================================
+   WSPÓLNY SZABLON STRONY Z LISTĄ – ten sam układ dla każdej listy sklepu
+   nagłówek + przyciski · 4 statystyki · filtry · tabela
+   ========================================================================= */
+function listPage(cfg) {
+  const page = {
+    title: cfg.title, sub: cfg.sub, badge: cfg.badge,
+    rows: () => (cfg.rows ? cfg.rows() : state[cfg.key]),
+    render(root) {
+      root.innerHTML = pageHead(page, (cfg.fields ? btn("add", cfg.addLabel || "Dodaj") : "") + (cfg.toolbar || "") + btn("csv", "Eksport CSV", "ghost")) +
+        `<div id="lpStats"></div><div id="lpExtra"></div><div class="card"><div id="lpFilters"></div><div id="lpTable"></div></div>`;
+      page.update(root);
+    },
+    update() {
+      const all = page.rows();
+      $("#lpStats").innerHTML = stats(cfg.stats(all));
+      $("#lpExtra").innerHTML = cfg.extra ? cfg.extra(all) : "";
+      $("#lpFilters").innerHTML = filterBar(cfg.id, cfg.filters || [{ key: "q", label: "Szukaj", type: "search", span: 2 }]);
+      page.updateList();
+    },
+    updateList() {
+      const f = k => filt(cfg.id, k);
+      const q = (f("q") || "").toLowerCase();
+      page.list = page.rows().filter(r => (!q || (cfg.searchText ? cfg.searchText(r) : JSON.stringify(r)).toLowerCase().includes(q)) && (!cfg.match || cfg.match(r, f)));
+      const columns = cfg.columns.concat(cfg.fields || cfg.rowActions ? [{ key: "a", label: "", type: "actions", render: r =>
+        (cfg.rowActions ? cfg.rowActions(r) : "") + (cfg.fields ? ibtn("edit", r.id, "edit", "Edytuj") + ibtn("del", r.id, "del", "Usuń", true) : "") }] : []);
+      $("#lpTable").innerHTML = renderTable(cfg.id, columns, page.list, { sort: cfg.sort, empty: cfg.empty });
+    },
+    actions: Object.assign({
+      add: () => openItemForm(cfg),
+      edit: id => openItemForm(cfg, state[cfg.key].find(x => x.id === id)),
+      del: async id => {
+        const it = state[cfg.key].find(x => x.id === id);
+        if (!(await confirmDelete(cfg.label ? cfg.label(it) : "tę pozycję"))) return;
+        state[cfg.key] = state[cfg.key].filter(x => x.id !== id);
+        commit("Usunięto");
+      },
+      toggle: (id, el) => { const it = state[cfg.key].find(x => x.id === id); it[el.dataset.key] = el.checked; commit(); },
+      csv: () => exportCsv(cfg.csvName || cfg.id, cfg.columns, page.list)
+    }, cfg.actions || {})
+  };
+  PAGES[cfg.id] = page;
+  return page;
+}
+
+function openItemForm(cfg, item) {
+  const fields = typeof cfg.fields === "function" ? cfg.fields(item) : cfg.fields;
+  formModal({
+    title: item ? "Edycja" : (cfg.addLabel || "Nowa pozycja"), fields, saveLabel: item ? "Zapisz" : "Dodaj",
+    values: item ? (cfg.valuesOf ? cfg.valuesOf(item) : { ...item }) : (cfg.defaults ? cfg.defaults() : {}),
+    onChange: cfg.onChange,
+    onSave: v => {
+      if (cfg.validate) { const e = cfg.validate(v, item); if (e) return e; }
+      if (v.code !== undefined) v.code = normCode(v.code);
+      if (item) { Object.assign(item, v); if (cfg.afterSave) cfg.afterSave(item, v, false); commit("Zapisano"); }
+      else { const it = { id: uid(), ...v }; state[cfg.key].push(it); if (cfg.afterSave) cfg.afterSave(it, v, true); commit("Dodano"); }
+    }
+  });
+}
+
+/** Gdy wpiszesz ID z katalogu – nazwa uzupełni się sama. */
+function codeAutofill(changed, vals, api) {
+  if (changed === "code") { const n = catalogName(vals.code); if (n) api.set("name", n); }
+}
+/** Nowe ID (z nazwą) trafia do katalogu, żeby było znane w innych zakładkach. */
+function rememberInCatalog(code, name) {
+  code = normCode(code);
+  if (code && name && !state.catalog.some(c => String(c.code).toLowerCase() === code.toLowerCase())) state.catalog.push({ code, name });
+}
+const KIND_OPTIONS = ["Zestaw", "Minifigurka", "Instrukcja", "Pudełko", "Inne"];
+const PLATFORMS = ["Vinted", "OLX", "BrickLink", "Allegro", "Facebook", "Osobiście", "Inne"];
+const legoCategory = (kind) => kind === "inc" ? (state.categories.find(c => c.name === "Sprzedaż LEGO") ? "Sprzedaż LEGO" : categoryOptions("inc")[0]?.items[0][0])
+                                              : (state.categories.find(c => c.name === "Zakup towaru LEGO") ? "Zakup towaru LEGO" : categoryOptions("exp")[0]?.items[0][0]);
+
+/* =========================================================================
+   MAGAZYN (Stan) – liczony automatycznie z Ruchu
+   ========================================================================= */
+PAGES.magazyn = {
+  title: "Magazyn",
+  sub: "Stan liczony automatycznie z zakładki Ruch (kupno − sprzedaż)",
+  render(root) {
+    root.innerHTML = pageHead(this, btn("buy", "Kupno") + btn("sell", "Sprzedaż", "ghost") + btn("csv", "Eksport CSV", "ghost")) +
+      `<div id="mgStats"></div><div class="card"><div id="mgFilters"></div><div id="mgTable"></div></div>`;
+    this.update(root);
+  },
+  columns: [
+    { key: "code", label: "ID", strong: true, width: "110px" },
+    { key: "name", label: "Nazwa" },
+    { key: "kind", label: "Kategoria", type: "tag" },
+    { key: "bought", label: "Kupione", type: "num" },
+    { key: "soldQty", label: "Sprzedane", type: "num" },
+    { key: "qty", label: "Na stanie", type: "num", cls: r => r.qty > 0 ? "strong" : "muted" },
+    { key: "adj", label: "Korekta", type: "html", cls: () => "r muted", get: r => r.adj ? (r.adj > 0 ? "+" : "") + r.adj : "" },
+    { key: "spent", label: "Wydane", type: "money" },
+    { key: "earned", label: "Uzyskane", type: "money" },
+    { key: "profit", label: "Zysk", type: "signed" },
+    { key: "a", label: "", type: "actions", render: r => ibtn("moves", r.code, "list", "Pokaż ruchy") }
+  ],
+  update() {
+    const st = stock();
+    const on = st.filter(s => s.qty > 0);
+    $("#mgStats").innerHTML = stats([
+      stat("Pozycji na stanie", String(on.length), "", `${sum(on, s => s.qty)} szt.`),
+      stat("Wydane łącznie", fmt(sum(st, s => s.spent)), "neg"),
+      stat("Uzyskane łącznie", fmt(sum(st, s => s.earned)), "pos"),
+      stat("Zysk / strata", fmtS(sum(st, s => s.profit)), sign(sum(st, s => s.profit)), "uzyskane − wydane")
+    ]);
+    $("#mgFilters").innerHTML = filterBar("magazyn", [
+      { key: "kind", label: "Kategoria", options: [["", "Wszystkie"], ["Zestaw", "Zestawy"], ["Minifigurka", "Minifigurki"], ["Inne", "Inne"]] },
+      { key: "stock", label: "Stan", def: "on", options: [["on", "Tylko na stanie"], ["", "Wszystkie"], ["out", "Wyprzedane"]] },
+      { key: "q", label: "Szukaj", type: "search", span: 2, placeholder: "ID lub nazwa…" }
+    ]);
+    this.updateList();
+  },
+  updateList() {
+    const f = (k, d) => filt("magazyn", k, d);
+    const q = f("q").toLowerCase(), s = f("stock", "on");
+    this.list = stock().filter(r => (!f("kind") || r.kind === f("kind")) && (s === "" || (s === "on" ? r.qty > 0 : r.qty <= 0)) &&
+      (!q || (r.code + " " + r.name).toLowerCase().includes(q)));
+    $("#mgTable").innerHTML = renderTable("magazyn", this.columns, this.list, { sort: { key: "spent", dir: -1 }, empty: "Brak pozycji – dodaj kupno w zakładce Ruch." });
+  },
+  actions: {
+    buy: () => moveForm("Kupno"),
+    sell: () => moveForm("Sprzedaż"),
+    moves: code => { (ui.filters.ruch ||= {}).q = code; location.hash = "#/ruch"; },
+    csv: () => exportCsv("magazyn", PAGES.magazyn.columns, PAGES.magazyn.list)
+  }
+};
+
+/* =========================================================================
+   RUCH – kupno i sprzedaż (źródło magazynu)
+   ========================================================================= */
+function moveForm(type, move) {
+  formModal({
+    title: move ? "Edycja ruchu" : type === "Kupno" ? "Kupno towaru" : "Sprzedaż towaru",
+    fields: [
+      { key: "type", label: "Typ", type: "seg", options: [["Kupno", "Kupno"], ["Sprzedaż", "Sprzedaż"]] },
+      { key: "date", label: "Data", type: "date" },
+      { key: "code", label: "ID (numer zestawu / sw…)", required: true, list: "dl-codes" },
+      { key: "name", label: "Nazwa", placeholder: "uzupełni się z katalogu" },
+      { key: "qty", label: "Ilość", type: "int", required: true, min: 1 },
+      { key: "price", label: "Cena za sztukę (zł)", type: "money", required: true },
+      { key: "comment", label: "Komentarz", span: 2 },
+      ...(move ? [] : [{ key: "toFinance", label: "Dodaj też do transakcji (finanse)", type: "check", span: 2 }])
+    ],
+    values: move ? { ...move, name: catalogName(move.code) } : { type, date: today(), qty: 1, toFinance: true },
+    onChange: codeAutofill,
+    onSave: v => {
+      const code = normCode(v.code);
+      rememberInCatalog(code, v.name);
+      const data = { type: v.type, date: v.date, code, qty: v.qty, price: v.price, comment: v.comment };
+      if (move) Object.assign(move, data);
+      else {
+        state.moves.push({ id: uid(), ...data });
+        if (v.toFinance && v.price * v.qty > 0) {
+          const inc = v.type === "Sprzedaż";
+          addTransaction({ date: v.date || today(), amount: inc ? v.qty * v.price : -v.qty * v.price, name: `${code} ${v.name || ""}`.trim(),
+                           desc: `${v.qty} szt. · ${v.comment || (inc ? "sprzedaż" : "zakup")}`, category: legoCategory(inc ? "inc" : "exp") }, true);
+        }
+      }
+      commit(move ? "Zapisano" : `${v.type}: ${code} × ${v.qty}`);
+    }
+  });
+}
+listPage({
+  id: "ruch", key: "moves", title: "Ruch", sub: "Każde kupno i sprzedaż – z tego liczy się magazyn",
+  toolbar: btn("buy", "Kupno", "") + btn("sell", "Sprzedaż", "ghost"),
+  columns: [
+    { key: "date", label: "Data", type: "date", width: "100px" },
+    { key: "type", label: "Typ", type: "tag", tagCls: r => r.type === "Kupno" ? "neg" : "pos" },
+    { key: "code", label: "ID", strong: true },
+    { key: "name", label: "Nazwa", get: r => catalogName(r.code) },
+    { key: "qty", label: "Ilość", type: "num" },
+    { key: "price", label: "Cena/szt.", type: "money" },
+    { key: "total", label: "Kwota", type: "signed", get: r => (r.type === "Kupno" ? -1 : 1) * r.qty * r.price },
+    { key: "comment", label: "Komentarz", cls: () => "muted" }
+  ],
+  fields: null,
+  rowActions: r => ibtn("editMove", r.id, "edit", "Edytuj") + ibtn("delMove", r.id, "del", "Usuń", true),
+  searchText: r => r.code + " " + catalogName(r.code) + " " + r.comment,
+  filters: [
+    { key: "type", label: "Typ", options: [["", "Wszystkie"], ["Kupno", "Kupno"], ["Sprzedaż", "Sprzedaż"]] },
+    { key: "q", label: "Szukaj", type: "search", span: 2, placeholder: "ID, nazwa, komentarz…" }
+  ],
+  match: (r, f) => !f("type") || r.type === f("type"),
+  stats: rows => {
+    const b = rows.filter(r => r.type === "Kupno"), s = rows.filter(r => r.type === "Sprzedaż");
+    return [stat("Ruchów", String(rows.length)), stat("Kupno", fmt(sum(b, r => r.qty * r.price)), "neg", `${sum(b, r => r.qty)} szt.`),
+            stat("Sprzedaż", fmt(sum(s, r => r.qty * r.price)), "pos", `${sum(s, r => r.qty)} szt.`),
+            stat("Bilans", fmtS(sum(s, r => r.qty * r.price) - sum(b, r => r.qty * r.price)), sign(sum(s, r => r.qty * r.price) - sum(b, r => r.qty * r.price)))];
+  },
+  actions: {
+    buy: () => moveForm("Kupno"), sell: () => moveForm("Sprzedaż"),
+    editMove: id => moveForm(null, state.moves.find(m => m.id === id)),
+    delMove: async id => { const m = state.moves.find(x => x.id === id); if (await confirmDelete(`${m.type} ${m.code} × ${m.qty}`)) { state.moves = state.moves.filter(x => x.id !== id); commit("Usunięto"); } }
+  },
+  empty: "Brak ruchów."
+});
+
+/* =========================================================================
+   KATALOG (Dane) – ID → nazwa
+   ========================================================================= */
+listPage({
+  id: "katalog", key: "catalog", title: "Katalog", sub: "Słownik ID → nazwa, używany we wszystkich zakładkach sklepu",
+  rows: () => { const st = new Map(stock().map(s => [s.code, s.qty])); return state.catalog.map(c => ({ ...c, id: c.id || (c.id = uid()), kind: itemKind(c.code), qty: st.get(normCode(c.code)) || 0 })); },
+  addLabel: "Dodaj do katalogu",
+  columns: [{ key: "code", label: "ID", strong: true, width: "130px" }, { key: "name", label: "Nazwa" }, { key: "kind", label: "Kategoria", type: "tag" },
+            { key: "qty", label: "Na stanie", type: "num", cls: r => r.qty > 0 ? "strong" : "muted" },
+            { key: "stockAdj", label: "Korekta ręczna", type: "html", cls: () => "r muted", get: r => r.stockAdj ? (r.stockAdj > 0 ? "+" : "") + r.stockAdj : "" }],
+  fields: [{ key: "code", label: "ID", required: true }, { key: "name", label: "Nazwa", required: true },
+           { key: "qty", label: "Na stanie (szt.) – wpisz, ile faktycznie masz", type: "int", span: 2 }],
+  valuesOf: item => { const st = stock().find(x => x.code === normCode(item.code)); return { ...item, qty: st ? st.qty : 0 }; },
+  afterSave: (item, v) => {
+    const st = stock().find(x => x.code === normCode(item.code));
+    const fromMoves = st ? st.qty - (st.adj || 0) : 0;
+    item.stockAdj = (Number(v.qty) || 0) - fromMoves;
+    delete item.qty; delete item.kind;
+  },
+  validate: (v, item) => state.catalog.some(c => c !== item && String(c.code).toLowerCase() === normCode(v.code).toLowerCase()) ? "To ID już jest w katalogu." : null,
+  filters: [{ key: "kind", label: "Kategoria", options: [["", "Wszystkie"], ["Zestaw", "Zestawy"], ["Minifigurka", "Minifigurki"], ["Inne", "Inne"]] },
+            { key: "q", label: "Szukaj", type: "search", span: 2, placeholder: "ID lub nazwa…" }],
+  match: (r, f) => !f("kind") || r.kind === f("kind"),
+  searchText: r => r.code + " " + r.name,
+  label: it => `${it.code} ${it.name}`,
+  stats: rows => [stat("Pozycji w katalogu", String(rows.length)), stat("Zestawy", String(rows.filter(r => r.kind === "Zestaw").length)),
+                  stat("Minifigurki", String(rows.filter(r => r.kind === "Minifigurka").length)), stat("Na stanie", String(rows.filter(r => r.qty > 0).length))],
+  sort: { key: "code", dir: 1 }
+});
+
+/* =========================================================================
+   WYSTAWIONE (Sklep – zestawy i minifigurki info)
+   ========================================================================= */
+function sellListing(id) {
+  const l = state.listings.find(x => x.id === id);
+  formModal({
+    title: `Sprzedaż: ${l.code} ${l.name}`,
+    fields: [
+      { key: "date", label: "Data sprzedaży", type: "date", required: true },
+      { key: "price", label: "Cena sprzedaży (zł)", type: "money", required: true },
+      { key: "platform", label: "Gdzie sprzedano", type: "select", options: PLATFORMS },
+      { key: "qty", label: "Ilość", type: "int", min: 1 },
+      { key: "toMoves", label: "Dodaj sprzedaż do Ruchu (magazyn)", type: "check", span: 2 },
+      { key: "toFinance", label: "Dodaj przychód do transakcji (finanse)", type: "check", span: 2 }
+    ],
+    values: { date: today(), price: l.price, platform: "Vinted", qty: 1, toMoves: l.kind === "Zestaw" || l.kind === "Minifigurka", toFinance: true },
+    saveLabel: "Sprzedane",
+    onSave: v => {
+      const qty = v.qty || 1;
+      state.sold.push({ id: uid(), date: v.date, code: l.code, name: l.name, kind: l.kind, price: v.price, platform: v.platform });
+      if (v.toMoves) state.moves.push({ id: uid(), date: v.date, type: "Sprzedaż", code: l.code, qty, price: round2(v.price / qty), comment: v.platform });
+      if (v.toFinance && v.price > 0) addTransaction({ date: v.date, amount: v.price, name: `${l.code} ${l.name}`.trim(), desc: `${l.kind} · ${v.platform}`, category: legoCategory("inc") }, true);
+      state.listings = state.listings.filter(x => x.id !== id);
+      commit(`Sprzedano za ${fmt(v.price)} – przeniesiono do „Sprzedane”`);
+    }
+  });
+}
+const linkCell = url => url ? `<a class="lnk" href="${esc(/^https?:\/\//i.test(url) ? url : "https://" + url)}" target="_blank" rel="noopener">Otwórz ↗</a>` : '<span class="muted">—</span>';
+listPage({
+  id: "wystawione", key: "listings", title: "Wystawione", sub: "Przedmioty aktualnie wystawione w sklepie · ✓ odhaczasz bezpośrednio w tabeli",
+  badge: () => state.listings.length || "", addLabel: "Nowa oferta",
+  columns: [
+    { key: "kind", label: "Rodzaj", type: "tag" },
+    { key: "code", label: "ID", strong: true },
+    { key: "name", label: "Nazwa", sub: r => r.comment },
+    { key: "photos", label: "Zdjęcia", type: "toggle" },
+    { key: "packed", label: "Zapakowane", type: "toggle" },
+    { key: "linkBL", label: "BrickLink", type: "html", get: r => linkCell(r.linkBL), sortVal: r => r.linkBL ? 1 : 0 },
+    { key: "linkVinted", label: "Vinted", type: "html", get: r => linkCell(r.linkVinted), sortVal: r => r.linkVinted ? 1 : 0 },
+    { key: "linkOLX", label: "OLX", type: "html", get: r => linkCell(r.linkOLX), sortVal: r => r.linkOLX ? 1 : 0 },
+    { key: "price", label: "Cena", type: "money", cls: () => "strong" }
+  ],
+  fields: [
+    { key: "kind", label: "Rodzaj", type: "select", options: KIND_OPTIONS },
+    { key: "code", label: "ID", required: true, list: "dl-codes" },
+    { key: "name", label: "Nazwa", required: true, span: 2 },
+    { key: "comment", label: "Opis (stan, braki)", type: "textarea", span: 2 },
+    { key: "linkBL", label: "Link BrickLink", type: "url", span: 2 },
+    { key: "linkVinted", label: "Link Vinted", type: "url", span: 2 },
+    { key: "linkOLX", label: "Link OLX", type: "url", span: 2 },
+    { key: "price", label: "Cena w ofercie (zł)", type: "money" },
+    { key: "photos", label: "Zdjęcia zrobione", type: "check" },
+    { key: "packed", label: "Zapakowane", type: "check" }
+  ],
+  defaults: () => ({ kind: "Zestaw" }),
+  onChange: codeAutofill,
+  afterSave: it => rememberInCatalog(it.code, it.name),
+  rowActions: r => ibtn("sellIt", r.id, "sell", "Sprzedane!"),
+  filters: [
+    { key: "kind", label: "Rodzaj", options: [["", "Wszystkie"], ...KIND_OPTIONS.map(k => [k, k])] },
+    { key: "todo", label: "Do zrobienia", options: [["", "Wszystkie"], ["photos", "Bez zdjęć"], ["packed", "Niezapakowane"], ["linkBL", "Bez linku BL"], ["linkVinted", "Bez linku Vinted"], ["linkOLX", "Bez linku OLX"]] },
+    { key: "q", label: "Szukaj", type: "search", span: 2 }
+  ],
+  match: (r, f) => (!f("kind") || r.kind === f("kind")) && (!f("todo") || !r[f("todo")]),
+  label: it => `${it.code} ${it.name}`,
+  stats: rows => [stat("Ofert", String(rows.length), "", `wartość: ${fmt(sum(rows, r => r.price))}`),
+                  stat("Z linkiem BL / Vinted / OLX", `${rows.filter(r => r.linkBL).length} / ${rows.filter(r => r.linkVinted).length} / ${rows.filter(r => r.linkOLX).length}`),
+                  stat("Bez zdjęć", String(rows.filter(r => !r.photos).length), rows.some(r => !r.photos) ? "warn" : "pos"),
+                  stat("Niezapakowane", String(rows.filter(r => !r.packed).length), rows.some(r => !r.packed) ? "warn" : "pos")],
+  actions: { sellIt: id => sellListing(id) }
+});
+
+/* =========================================================================
+   SPRZEDANE
+   ========================================================================= */
+listPage({
+  id: "sprzedane", key: "sold", title: "Sprzedane", sub: "Historia sprzedaży ze sklepu",
+  addLabel: "Dodaj sprzedaż",
+  columns: [
+    { key: "date", label: "Data", type: "date", width: "100px" },
+    { key: "code", label: "ID", strong: true },
+    { key: "name", label: "Nazwa" },
+    { key: "kind", label: "Rodzaj", type: "tag", get: r => r.kind || itemKind(r.code) },
+    { key: "platform", label: "Gdzie", cls: () => "muted" },
+    { key: "price", label: "Cena", type: "money", cls: () => "strong pos" }
+  ],
+  fields: [
+    { key: "date", label: "Data", type: "date" },
+    { key: "platform", label: "Gdzie sprzedano", type: "select", options: ["", ...PLATFORMS] },
+    { key: "code", label: "ID", required: true, list: "dl-codes" },
+    { key: "name", label: "Nazwa" },
+    { key: "price", label: "Cena (zł)", type: "money" },
+    { key: "kind", label: "Rodzaj", type: "select", options: KIND_OPTIONS }
+  ],
+  defaults: () => ({ date: today(), kind: "Minifigurka" }),
+  onChange: codeAutofill,
+  filters: [
+    { key: "month", label: "Miesiąc", options: () => [["", "Wszystkie"], ...months(state.sold).map(m => [m, monthLabel(m)])] },
+    { key: "platform", label: "Gdzie", options: () => [["", "Wszystkie"], ...PLATFORMS.map(p => [p, p])] },
+    { key: "q", label: "Szukaj", type: "search", span: 2 }
+  ],
+  match: (r, f) => (!f("month") || monthOf(r.date) === f("month")) && (!f("platform") || r.platform === f("platform")),
+  label: it => `${it.code} ${it.name}`,
+  stats: rows => {
+    const m = rows.filter(r => monthOf(r.date) === thisMonth());
+    return [stat("Sprzedanych pozycji", String(rows.length)), stat("Suma sprzedaży", fmt(sum(rows, r => r.price)), "pos", "tam, gdzie wpisano cenę"),
+            stat("W tym miesiącu", String(m.length), "", fmt(sum(m, r => r.price))), stat("Średnia cena", fmt(sum(rows, r => r.price) / Math.max(1, rows.filter(r => r.price).length)))];
+  },
+  sort: { key: "date", dir: -1 }
+});
+
+/* =========================================================================
+   WYDATKI SKLEPOWE – brakujące elementy, reklama, wizytówki, opakowania…
+   ========================================================================= */
+const SHOP_EXP_TYPES = ["Brakujące elementy", "Reklama", "Opakowania i wysyłka", "Narzędzia i materiały", "Odsprzedaż / zwrot", "Inne"];
+const shopExpCategory = type => {
+  const want = type === "Brakujące elementy" ? "Części i braki" : type === "Opakowania i wysyłka" ? "Wysyłki" : "Opłaty, materiały i magazyn";
+  return state.categories.some(c => c.name === want) ? want : legoCategory("exp");
+};
+listPage({
+  id: "wydatki", key: "shopExpenses", title: "Wydatki sklepowe", sub: "Brakujące elementy, reklama, wizytówki, opakowania – koszty prowadzenia sklepu",
+  addLabel: "Dodaj wydatek",
+  columns: [
+    { key: "date", label: "Data", type: "date", width: "100px" },
+    { key: "type", label: "Rodzaj", type: "tag", tagCls: r => r.amount < 0 ? "pos" : "" },
+    { key: "what", label: "Opis", strong: true },
+    { key: "amount", label: "Kwota", type: "money", cls: r => r.amount < 0 ? "pos" : "neg" }
+  ],
+  fields: [
+    { key: "date", label: "Data", type: "date" },
+    { key: "type", label: "Rodzaj", type: "select", options: SHOP_EXP_TYPES },
+    { key: "what", label: "Opis", required: true, span: 2, placeholder: "np. Wizytówki, części do 7676" },
+    { key: "amount", label: "Kwota (zł) – minus = zwrot / odsprzedaż", type: "money", required: true, neg: true },
+    { key: "toFinance", label: "Dodaj też do transakcji", type: "check" }
+  ],
+  defaults: () => ({ date: today(), type: "Brakujące elementy", toFinance: true }),
+  afterSave: (it, v, isNew) => {
+    if (isNew && v.toFinance && v.amount) addTransaction({ date: v.date || today(), amount: -v.amount, name: v.what, desc: v.type, category: v.amount > 0 ? shopExpCategory(v.type) : "Zwroty" }, true);
+    delete it.toFinance;
+  },
+  filters: [{ key: "type", label: "Rodzaj", options: [["", "Wszystkie"], ...SHOP_EXP_TYPES.map(t => [t, t])] }, { key: "q", label: "Szukaj", type: "search", span: 2 }],
+  match: (r, f) => !f("type") || r.type === f("type"),
+  label: it => `${it.what} (${fmt(it.amount)})`,
+  stats: rows => [stat("Razem", fmt(sum(rows, r => r.amount)), "neg"),
+                  stat("Brakujące elementy", fmt(sum(rows.filter(r => r.type === "Brakujące elementy"), r => r.amount))),
+                  stat("Reklama", fmt(sum(rows.filter(r => r.type === "Reklama"), r => r.amount))),
+                  stat("Pozostałe", fmt(sum(rows.filter(r => !["Brakujące elementy", "Reklama"].includes(r.type)), r => r.amount)))],
+  sort: { key: "date", dir: -1 }
+});
+
+/** Rozliczenie dużego zamówienia: zestawy + instrukcje + pudełka + wydatki sklepowe. */
+function mixSettlement() {
+  const rows = [
+    { name: "Zestawy", page: "duze", cost: sum(state.bigOrder, r => r.paid + r.extra), sold: sum(state.bigOrder, r => r.sold) },
+    { name: "Instrukcje mix", page: "instrukcje", cost: state.mixMeta.instrMix.cost || 0, sold: sum(state.instrMix, r => r.sold) },
+    { name: "Pudełka mix", page: "pudelka", cost: state.mixMeta.boxMix.cost || 0, sold: sum(state.boxMix, r => r.sold) },
+    { name: "Wydatki sklepowe", page: "wydatki", cost: sum(state.shopExpenses.filter(e => e.amount > 0), e => e.amount), sold: -sum(state.shopExpenses.filter(e => e.amount < 0), e => e.amount) }
+  ];
+  return { rows, cost: sum(rows, r => r.cost), sold: sum(rows, r => r.sold) };
+}
+
+/* =========================================================================
+   LOTA I MIXY
+   ========================================================================= */
+listPage({
+  id: "duze", key: "bigOrder", title: "Duże zamówienie", sub: "Zestawy z dużego zakupu: koszt, sprzedaż, zysk i kompletność",
+  addLabel: "Dodaj zestaw",
+  columns: [
+    { key: "code", label: "Numer", strong: true },
+    { key: "name", label: "Nazwa", sub: r => r.missing },
+    { key: "paid", label: "Zapłacone", type: "money" },
+    { key: "sim", label: "Symulacja", type: "money", get: r => r.sim || null, cls: () => "muted" },
+    { key: "extra", label: "Dodatkowo", type: "money", get: r => r.extra || null },
+    { key: "sold", label: "Sprzedane", type: "money", get: r => r.sold || null, cls: () => "pos" },
+    { key: "profit", label: "Zysk", type: "signed", get: r => r.sold - r.paid - r.extra },
+    { key: "figs", label: "Figurki", type: "toggle" }, { key: "box", label: "Pudełko", type: "toggle" },
+    { key: "instr", label: "Instr.", type: "toggle" }, { key: "complete", label: "Komplet", type: "toggle" },
+    { key: "sorted", label: "Posort.", type: "toggle" }, { key: "listed", label: "Wyst.", type: "toggle" }
+  ],
+  fields: [
+    { key: "code", label: "Numer", list: "dl-codes" }, { key: "name", label: "Nazwa", required: true },
+    { key: "paid", label: "Zapłacone (baza)", type: "money" }, { key: "extra", label: "Dodatkowo (części itp.)", type: "money" },
+    { key: "sim", label: "Symulacja wartości", type: "money" }, { key: "sold", label: "Sprzedane za", type: "money" },
+    { key: "missing", label: "Braki / uwagi", type: "textarea", span: 2 },
+    { key: "figs", label: "Figurki", type: "check" }, { key: "box", label: "Pudełko", type: "check" },
+    { key: "instr", label: "Instrukcja", type: "check" }, { key: "complete", label: "Komplet", type: "check" },
+    { key: "sorted", label: "Posortowane", type: "check" }, { key: "listed", label: "Wystawione", type: "check" }
+  ],
+  onChange: codeAutofill,
+  filters: [
+    { key: "state", label: "Status", options: [["", "Wszystkie"], ["sold", "Sprzedane"], ["unsold", "Niesprzedane"], ["listed", "Wystawione"], ["complete", "Komplet"]] },
+    { key: "q", label: "Szukaj", type: "search", span: 2 }
+  ],
+  match: (r, f) => !f("state") || (f("state") === "sold" ? r.sold > 0 : f("state") === "unsold" ? !r.sold : r[f("state")]),
+  label: it => `${it.code} ${it.name}`,
+  stats: rows => {
+    const t = mixSettlement();
+    return [stat("Koszt całości", fmt(t.cost), "neg", "zestawy + mixy + wydatki sklepowe"), stat("Sprzedane łącznie", fmt(t.sold), "pos"),
+            stat("Wynik całego zamówienia", fmtS(t.sold - t.cost), sign(t.sold - t.cost)), stat("Symulacja wartości", fmt(sum(rows, r => r.sim)), "", "szacunek niesprzedanych zestawów")];
+  },
+  extra: () => {
+    const t = mixSettlement();
+    return `<div class="card section"><div class="card-head"><div><h2>Rozliczenie całego zamówienia</h2><p>Instrukcje i pudełka liczą się z ich zakładek, koszty dodatkowe z „Wydatków sklepowych”</p></div></div>
+      ${renderTable("mix-settle", [{ key: "name", label: "Część", type: "html", get: r => `<a href="#/${r.page}" class="strong" style="color:inherit">${esc(r.name)}</a>` },
+        { key: "cost", label: "Koszt", type: "money", cls: () => "neg" }, { key: "sold", label: "Sprzedane", type: "money", cls: () => "pos" },
+        { key: "res", label: "Wynik", type: "signed", get: r => r.sold - r.cost }], t.rows,
+        { free: true, footer: `<td>Razem</td><td class="r">${fmt(t.cost)}</td><td class="r">${fmt(t.sold)}</td><td class="r strong ${sign(t.sold - t.cost)}">${fmtS(t.sold - t.cost)}</td>` })}</div>`;
+  }
+});
+
+listPage({
+  id: "figurki", key: "figMix", title: "Figurki mix", sub: "Mix minifigurek: koszt, cena, sprzedaż i zarobek",
+  addLabel: "Dodaj figurkę",
+  columns: [
+    { key: "code", label: "Numer", strong: true },
+    { key: "name", label: "Nazwa", sub: r => r.cond },
+    { key: "buy", label: "Zakup", type: "money" },
+    { key: "price", label: "Cena", type: "money" },
+    { key: "sale", label: "Sprzedaż", type: "money", get: r => r.sale || null, cls: () => "pos" },
+    { key: "earn", label: "Zarobek", type: "signed", get: r => r.sale ? r.sale - r.buy : 0 },
+    { key: "soldF", label: "Sprzedana", type: "bool", get: r => r.sale > 0 }
+  ],
+  fields: [
+    { key: "code", label: "Numer", list: "dl-codes" }, { key: "name", label: "Nazwa", required: true },
+    { key: "cond", label: "Stan / braki", span: 2 },
+    { key: "buy", label: "Koszt zakupu (zł)", type: "money" }, { key: "price", label: "Cena (zł)", type: "money" },
+    { key: "sale", label: "Sprzedano za (zł)", type: "money" }
+  ],
+  onChange: codeAutofill,
+  rowActions: r => r.sale ? "" : ibtn("sellFig", r.id, "sell", "Sprzedana"),
+  filters: [{ key: "st", label: "Status", def: "", options: [["", "Wszystkie"], ["unsold", "Niesprzedane"], ["sold", "Sprzedane"]] }, { key: "q", label: "Szukaj", type: "search", span: 2 }],
+  match: (r, f) => !f("st") || (f("st") === "sold") === (r.sale > 0),
+  label: it => `${it.code} ${it.name}`,
+  stats: rows => {
+    const s = rows.filter(r => r.sale > 0);
+    return [stat("Figurek", String(rows.length), "", `${rows.length - s.length} niesprzedanych`), stat("Wartość cen (niesprzedane)", fmt(sum(rows.filter(r => !r.sale), r => r.price))),
+            stat("Sprzedane", fmt(sum(s, r => r.sale)), "pos", `${s.length} szt.`), stat("Zarobek", fmtS(sum(s, r => r.sale - r.buy)), sign(sum(s, r => r.sale - r.buy)), `koszt całego mixu: ${fmt(sum(rows, r => r.buy))}`)];
+  },
+  actions: {
+    sellFig: id => { const f = state.figMix.find(x => x.id === id); formModal({ title: `Sprzedana: ${f.name}`, saveLabel: "Zapisz",
+      fields: [{ key: "sale", label: "Cena sprzedaży (zł)", type: "money", required: true }, { key: "toFinance", label: "Dodaj przychód do transakcji", type: "check" }],
+      values: { sale: f.price, toFinance: false },
+      onSave: v => { f.sale = v.sale; if (v.toFinance) addTransaction({ date: today(), amount: v.sale, name: `${f.code} ${f.name}`.trim(), desc: "Figurki mix", category: legoCategory("inc") }, true); commit("Zapisano sprzedaż"); } }); }
+  }
+});
+
+const mixPage = (id, key, title, sub, withListed) => listPage({
+  id, key, title, sub, addLabel: "Dodaj",
+  toolbar: btn("mixCost", "Koszt mixu", "ghost"),
+  columns: [
+    { key: "code", label: "Numer", strong: true },
+    { key: "name", label: "Nazwa", get: r => r.name || catalogName(r.code) },
+    { key: "cond", label: "Stan", type: "tag" },
+    { key: "price", label: "Cena", type: "money", get: r => r.price || null },
+    { key: "bl", label: "BL wystawione", type: "toggle" },
+    ...(withListed ? [{ key: "listed", label: "Wystawione", type: "toggle" }] : []),
+    { key: "sold", label: "Sprzedane za", type: "money", get: r => r.sold || null, cls: () => "pos strong" }
+  ],
+  fields: [
+    { key: "code", label: "Numer", list: "dl-codes" }, { key: "name", label: "Nazwa" },
+    { key: "cond", label: "Stan", type: "select", options: ["Bardzo dobry", "Dobry", "OK", "Słaby", ""] }, { key: "price", label: "Cena (zł)", type: "money" },
+    { key: "sold", label: "Sprzedane za (zł)", type: "money" },
+    { key: "bl", label: "Wystawione na BL", type: "check" }, ...(withListed ? [{ key: "listed", label: "Wystawione", type: "check" }] : [])
+  ],
+  defaults: () => ({ cond: "Bardzo dobry" }),
+  onChange: codeAutofill,
+  rowActions: r => r.sold ? "" : ibtn("sellMix", r.id, "sell", "Sprzedane"),
+  filters: [{ key: "st", label: "Status", options: [["", "Wszystkie"], ["unsold", "Niesprzedane"], ["sold", "Sprzedane"]] },
+            { key: "bl", label: "BrickLink", options: [["", "Wszystkie"], ["yes", "Wystawione"], ["no", "Niewystawione"]] }, { key: "q", label: "Szukaj", type: "search", span: 2 }],
+  match: (r, f) => (!f("bl") || (f("bl") === "yes") === !!r.bl) && (!f("st") || (f("st") === "sold") === r.sold > 0),
+  label: it => `${it.code || it.name}`,
+  stats: rows => {
+    const cost = state.mixMeta[key].cost || 0, sold = sum(rows, r => r.sold);
+    return [stat("Pozycji", String(rows.length), "", `${rows.filter(r => !r.sold).length} niesprzedanych`), stat("Koszt mixu", fmt(cost), "neg", "przycisk „Koszt mixu” zmienia"),
+            stat("Sprzedane", fmt(sold), "pos"), stat("Wynik", fmtS(sold - cost), sign(sold - cost), "trafia do rozliczenia dużego zamówienia")];
+  },
+  actions: {
+    mixCost: () => formModal({ title: `Koszt mixu: ${title}`, fields: [{ key: "cost", label: "Ile zapłaciłeś za cały mix (zł)", type: "money", span: 2 }],
+      values: { cost: state.mixMeta[key].cost }, onSave: v => { state.mixMeta[key].cost = v.cost; commit("Zapisano koszt mixu"); } }),
+    sellMix: rid => { const it = state[key].find(x => x.id === rid); formModal({ title: `Sprzedane: ${it.code} ${it.name || catalogName(it.code)}`, saveLabel: "Zapisz",
+      fields: [{ key: "sold", label: "Cena sprzedaży (zł)", type: "money", required: true }, { key: "toFinance", label: "Dodaj przychód do transakcji", type: "check" }],
+      values: { sold: it.price, toFinance: true },
+      onSave: v => { it.sold = v.sold; if (v.toFinance && v.sold) addTransaction({ date: today(), amount: v.sold, name: `${it.code} ${it.name || catalogName(it.code)}`.trim(), desc: title, category: legoCategory("inc") }, true); commit("Zapisano sprzedaż"); } }); }
+  }
+});
+mixPage("instrukcje", "instrMix", "Instrukcje mix", "Instrukcje z mixu – stan i wystawienie na BrickLink", false);
+mixPage("pudelka", "boxMix", "Pudełka mix", "Pudełka z mixu – stan, kwota i wystawienie", true);
