@@ -12,6 +12,9 @@ create table if not exists public.app_state (
 );
 
 -- 2. Bezpieczeństwo: każdy widzi i zmienia WYŁĄCZNIE swój wiersz
+--    (uprawnienia do tabeli dla zalogowanych + reguły RLS ograniczające do własnego wiersza)
+grant usage on schema public to authenticated;
+grant select, insert, update on table public.app_state to authenticated;
 alter table public.app_state enable row level security;
 
 drop policy if exists "app_state: odczyt swojego" on public.app_state;
@@ -34,6 +37,7 @@ create table if not exists public.app_state_history (
   version  bigint not null,
   saved_at timestamptz not null default now()
 );
+grant select on table public.app_state_history to authenticated;
 alter table public.app_state_history enable row level security;
 drop policy if exists "historia: odczyt swojej" on public.app_state_history;
 create policy "historia: odczyt swojej" on public.app_state_history
