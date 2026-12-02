@@ -2154,38 +2154,161 @@ listPage({
 /* =========================================================================
    SPRZEDANE
    ========================================================================= */
+/* =========================================================================
+   IMPORT SPRZEDAŻY Z BRICKECONOMY (Sales Ledger CSV) – z przeliczeniem waluty kursem NBP
+   ========================================================================= */
+/** Prosty parser CSV (obsługuje pola w cudzysłowach z przecinkami). */
+function parseCsv(text) {
+  const rows = []; let row = [], field = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; } else field += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(field); rows.push(row); row = []; field = ""; }
+    else field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  const head = (rows.shift() || []).map(h => h.trim());
+  return rows.filter(r => r.some(v => v.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || "").trim()])));
+}
+const beDate = d => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d || ""); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+const beCode = r => r.Type === "Set" ? normCode(r.Number.replace(/-1$/, "")) : normCode(r.Number);
+
+/** Kursy średnie NBP (tabela A) z zakresu dat; zwraca mapę data → kurs. */
+async function fetchNbpRates(currency, from, to) {
+  const res = await fetch(`https://api.nbp.pl/api/exchangerates/rates/a/${currency.toLowerCase()}/${from}/${to}/?format=json`);
+  if (!res.ok) throw new Error("NBP: " + res.status);
+  const data = await res.json();
+  return new Map(data.rates.map(r => [r.effectiveDate, r.mid]));
+}
+/** Kurs z ostatniego dnia roboczego PRZED datą sprzedaży (zasada jak przy rozliczeniach podatkowych). */
+function rateBefore(rates, date) {
+  const days = [...rates.keys()].sort();
+  let best = null;
+  for (const d of days) { if (d < date) best = d; else break; }
+  return best ? rates.get(best) : rates.get(days[0]);
+}
+function addDays(iso, n) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+
+async function importBrickEconomy(file) {
+  let rows;
+  try { rows = parseCsv(await file.text()); } catch (e) { return toast("Nie udało się odczytać pliku"); }
+  rows = rows.filter(r => r.Number && r["Sold price"] !== undefined);
+  if (!rows.length) return ask("Import", "To nie wygląda na eksport „Sales Ledger” z BrickEconomy.", [{ key: "ok", label: "OK" }]);
+  formModal({
+    title: `Import ${rows.length} sprzedaży z BrickEconomy`, saveLabel: "Importuj",
+    fields: [
+      { key: "currency", label: "Waluta w pliku", type: "select", options: [["EUR", "EUR – euro"], ["USD", "USD – dolar"], ["GBP", "GBP – funt"], ["PLN", "PLN – złotówki"]] },
+      { key: "rate", label: "Kurs zapasowy (gdy NBP niedostępny)", type: "money", placeholder: "np. 4,30" },
+      { key: "platform", label: "Gdzie sprzedano (dla wszystkich)", type: "select", options: ["", ...PLATFORMS] },
+      { key: "replace", label: "Zastąp pozycje bez ceny o tym samym ID", type: "check" }
+    ],
+    values: { currency: "EUR", replace: true, platform: "" },
+    onSave: v => { runBeImport(rows, v); }
+  });
+}
+
+async function runBeImport(rows, opt) {
+  let rates = null, source = "1:1";
+  if (opt.currency !== "PLN") {
+    const dates = rows.map(r => beDate(r["Sold date"])).filter(Boolean).sort();
+    const from = addDays(dates[0] || today(), -10), to = dates[dates.length - 1] || today();
+    try { rates = await fetchNbpRates(opt.currency, from, to); source = "kursy NBP"; }
+    catch (e) {
+      if (!opt.rate) return ask("Brak kursu", "Nie udało się pobrać kursów z NBP. Wpisz kurs zapasowy i spróbuj ponownie.", [{ key: "ok", label: "OK" }]);
+      source = `stały kurs ${String(opt.rate).replace(".", ",")}`;
+    }
+  }
+  const toPln = (amount, date) => {
+    if (opt.currency === "PLN") return amount;
+    const r = rates ? rateBefore(rates, date || today()) : opt.rate;
+    return round2(amount * r);
+  };
+  const existingKeys = new Set(state.sold.map(s => s.beKey).filter(Boolean));
+  const codes = new Set(rows.map(beCode));
+  let removed = 0;
+  if (opt.replace) {
+    const before = state.sold.length;
+    state.sold = state.sold.filter(s => !(codes.has(normCode(s.code)) && !s.price && !s.beKey));
+    removed = before - state.sold.length;
+  }
+  let added = 0, skipped = 0;
+  const seen = new Map();
+  for (const r of rows) {
+    const date = beDate(r["Sold date"]);
+    const base = `${r.Number}|${r["Sold date"]}|${r["Sold price"]}|${r["Paid price"]}`;
+    const n = (seen.get(base) || 0) + 1; seen.set(base, n);
+    const key = `${base}|${n}`;                 // identyczne wiersze (np. 10× ta sama figurka) liczymy osobno
+    if (existingKeys.has(key)) { skipped++; continue; }
+    const qty = Number(r.Qty) || 1;
+    const price = toPln((Number(r["Sold price"]) || 0) - (Number(r.Fees) || 0), date);
+    const cost = toPln(Number(r["Paid price"]) || 0, date);
+    state.sold.push({
+      id: uid(), beKey: key, date, code: beCode(r), name: r.Name || catalogName(beCode(r)),
+      kind: r.Type === "Set" ? "Zestaw" : r.Type === "Minifig" ? "Minifigurka" : "Inne",
+      price, cost, platform: opt.platform || r["Sale channel"] || "",
+      note: [r["Sale condition"], r["Acquired notes"]].filter(Boolean).join(" · ")
+    });
+    rememberInCatalog(beCode(r), r.Name);
+    added++;
+  }
+  commit();
+  ask("Import zakończony", `Dodano: ${added} sprzedaży (${source}).\nUsunięto starych pozycji bez ceny: ${removed}.\nPominięto już zaimportowane: ${skipped}.`, [{ key: "ok", label: "OK" }]);
+}
+
 listPage({
-  id: "sprzedane", key: "sold", title: "Sprzedane", sub: "Historia sprzedaży ze sklepu",
+  id: "sprzedane", key: "sold", title: "Sprzedane", sub: "Historia sprzedaży ze sklepu · ceny w złotówkach",
   addLabel: "Dodaj sprzedaż",
+  toolbar: btn("beImport", "Import BrickEconomy", "ghost"),
   columns: [
     { key: "date", label: "Data", type: "date", width: "100px" },
     { key: "code", label: "ID", strong: true },
-    { key: "name", label: "Nazwa" },
+    { key: "name", label: "Nazwa", sub: r => r.note },
     { key: "kind", label: "Rodzaj", type: "tag", get: r => r.kind || itemKind(r.code) },
     { key: "platform", label: "Gdzie", cls: () => "muted" },
-    { key: "price", label: "Cena", type: "money", cls: () => "strong pos" }
+    { key: "cost", label: "Koszt", type: "money", get: r => r.cost || null, cls: () => "muted" },
+    { key: "price", label: "Cena", type: "money", get: r => r.price || null, cls: () => "strong pos" },
+    { key: "profit", label: "Zysk", type: "html", cls: () => "r", sortVal: r => r.cost ? r.price - r.cost : -1e9,
+      get: r => r.cost && r.price ? `<span class="strong ${sign(r.price - r.cost)}">${fmtS(r.price - r.cost)}</span>` : '<span class="muted">—</span>' }
   ],
   fields: [
     { key: "date", label: "Data", type: "date" },
     { key: "platform", label: "Gdzie sprzedano", type: "select", options: ["", ...PLATFORMS] },
     { key: "code", label: "ID", required: true, list: "dl-codes" },
     { key: "name", label: "Nazwa" },
-    { key: "price", label: "Cena (zł)", type: "money" },
-    { key: "kind", label: "Rodzaj", type: "select", options: KIND_OPTIONS }
+    { key: "price", label: "Cena sprzedaży (zł)", type: "money" },
+    { key: "cost", label: "Koszt zakupu (zł)", type: "money" },
+    { key: "kind", label: "Rodzaj", type: "select", options: KIND_OPTIONS },
+    { key: "note", label: "Uwagi" }
   ],
   defaults: () => ({ date: today(), kind: "Minifigurka" }),
   onChange: codeAutofill,
   filters: [
     { key: "month", label: "Miesiąc", options: () => [["", "Wszystkie"], ...months(state.sold).map(m => [m, monthLabel(m)])] },
-    { key: "platform", label: "Gdzie", options: () => [["", "Wszystkie"], ...PLATFORMS.map(p => [p, p])] },
+    { key: "kind", label: "Rodzaj", options: [["", "Wszystkie"], ...KIND_OPTIONS.map(k => [k, k])] },
+    { key: "price", label: "Cena", options: [["", "Wszystkie"], ["no", "Bez ceny"], ["yes", "Z ceną"]] },
     { key: "q", label: "Szukaj", type: "search", span: 2 }
   ],
-  match: (r, f) => (!f("month") || monthOf(r.date) === f("month")) && (!f("platform") || r.platform === f("platform")),
+  match: (r, f) => (!f("month") || monthOf(r.date) === f("month")) && (!f("kind") || (r.kind || itemKind(r.code)) === f("kind")) &&
+                   (!f("price") || (f("price") === "yes") === !!r.price),
   label: it => `${it.code} ${it.name}`,
   stats: rows => {
     const m = rows.filter(r => monthOf(r.date) === thisMonth());
-    return [stat("Sprzedanych pozycji", String(rows.length)), stat("Suma sprzedaży", fmt(sum(rows, r => r.price)), "pos", "tam, gdzie wpisano cenę"),
-            stat("W tym miesiącu", String(m.length), "", fmt(sum(m, r => r.price))), stat("Średnia cena", fmt(sum(rows, r => r.price) / Math.max(1, rows.filter(r => r.price).length)))];
+    const withCost = rows.filter(r => r.cost && r.price);
+    const profit = sum(withCost, r => r.price - r.cost);
+    return [stat("Sprzedanych pozycji", String(rows.length), "", `${rows.filter(r => !r.price).length} bez ceny`),
+            stat("Suma sprzedaży", fmt(sum(rows, r => r.price)), "pos"),
+            stat("Zysk", fmtS(profit), sign(profit), `${withCost.length} pozycji ze znanym kosztem`),
+            stat("W tym miesiącu", fmt(sum(m, r => r.price)), "", plural(m.length, "sprzedaż", "sprzedaże", "sprzedaży"))];
+  },
+  actions: {
+    beImport: () => {
+      const inp = document.createElement("input");
+      inp.type = "file"; inp.accept = ".csv,text/csv";
+      inp.addEventListener("change", () => { if (inp.files[0]) importBrickEconomy(inp.files[0]); });
+      inp.click();
+    }
   },
   sort: { key: "date", dir: -1 }
 });
