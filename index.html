@@ -2260,7 +2260,7 @@ async function runBeImport(rows, opt) {
 listPage({
   id: "sprzedane", key: "sold", title: "Sprzedane", sub: "Historia sprzedaży ze sklepu · ceny w złotówkach",
   addLabel: "Dodaj sprzedaż",
-  toolbar: btn("beImport", "Import BrickEconomy", "ghost"),
+  toolbar: btn("beImport", "Import BrickEconomy", "ghost") + btn("clearSold", "Usuń sprzedaże", "ghost"),
   columns: [
     { key: "date", label: "Data", type: "date", width: "100px" },
     { key: "code", label: "ID", strong: true },
@@ -2303,6 +2303,15 @@ listPage({
             stat("W tym miesiącu", fmt(sum(m, r => r.price)), "", plural(m.length, "sprzedaż", "sprzedaże", "sprzedaży"))];
   },
   actions: {
+    clearSold: async () => {
+      const imported = state.sold.filter(x => x.beKey).length;
+      const k = await ask("Usuwanie sprzedaży",
+        `W zakładce jest ${state.sold.length} sprzedaży, w tym ${imported} z importu BrickEconomy.\nCo usunąć? Ruch i transakcje zostają bez zmian.`,
+        [{ key: "no", label: "Anuluj", variant: "ghost" }, ...(imported ? [{ key: "be", label: "Tylko z importu", variant: "ghost" }] : []),
+         { key: "all", label: "Wszystkie", variant: "danger" }]);
+      if (k === "be") { state.sold = state.sold.filter(x => !x.beKey); commit(`Usunięto ${imported} zaimportowanych sprzedaży`); }
+      if (k === "all") { const n = state.sold.length; state.sold = []; commit(`Usunięto ${n} sprzedaży`); }
+    },
     beImport: () => {
       const inp = document.createElement("input");
       inp.type = "file"; inp.accept = ".csv,text/csv";
