@@ -91,6 +91,19 @@ async function deleteTransaction(id) {
   commit("Usunięto transakcję");
 }
 
+/** Ręczne ustawienie aktualnego salda: przeliczamy saldo początkowe tak, żeby saldo teraz = wpisana kwota. */
+function balanceForm() {
+  formModal({
+    title: "Ustaw aktualne saldo kont", saveLabel: "Zapisz salda",
+    fields: state.accounts.map(a => ({ key: a.name, label: `${a.name} – ile masz teraz (zł)`, type: "money", neg: true, span: 2 })),
+    values: Object.fromEntries(state.accounts.map(a => [a.name, round2(accountBalance(a))])),
+    onSave: v => {
+      for (const a of state.accounts) a.start = round2(a.start + (v[a.name] - accountBalance(a)));
+      commit("Zapisano saldo – od teraz liczy się od tej kwoty");
+    }
+  });
+}
+
 /* =========================================================================
    PULPIT
    ========================================================================= */
@@ -154,7 +167,7 @@ PAGES.pulpit = {
         stat("Wynik z ruchu towaru", fmtS(sum(st, s => s.profit)), sign(sum(st, s => s.profit)), "uzyskane − wydane")
       ]) +
       `<div class="grid-2 section">
-        <div class="card"><div class="card-head"><div><h2>Majątek</h2><p>Jak w tabeli „Suma ogólna kasy”</p></div>${btn("goSettings", "Edytuj pozycje", "ghost")}</div>
+        <div class="card"><div class="card-head"><div><h2>Majątek</h2><p>Jak w tabeli „Suma ogólna kasy”</p></div><div class="toolbar">${btn("setBalance", "Ustaw saldo konta", "ghost")}${btn("goSettings", "Edytuj pozycje", "ghost")}</div></div>
           ${renderTable("pul-assets", [{ key: "0", label: "Pozycja" }, { key: "1", label: "Kwota", type: "money", cls: r => sign(r[1]) }],
             assets, { free: true, footer: `<td>Razem</td><td class="r">${fmt(assetsTotal)}</td>` })}
         </div>
@@ -182,6 +195,7 @@ PAGES.pulpit = {
   actions: {
     goAddTx: () => { location.hash = "#/transakcje"; },
     goSettings: () => { location.hash = "#/ustawienia"; },
+    setBalance: () => balanceForm(),
     goLoans: () => { location.hash = "#/kredyty"; },
     goTx: () => { location.hash = "#/transakcje"; },
     goSummary: () => { location.hash = "#/podsumowanie"; }

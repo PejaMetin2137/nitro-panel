@@ -9,14 +9,24 @@ function loanStats(l) {
 }
 
 /** Oznaczenie raty jako zapłaconej – z opcją dodania wydatku do finansów. */
+function installmentTx(loan, inst) {
+  const n = loanStats(loan).inst.indexOf(inst) + 1;
+  return addTransaction({ date: inst.date <= today() ? inst.date : today(), amount: -inst.amount, name: loan.name,
+                          desc: `Rata ${n}/${loan.installments.length}`, category: pickCategory("Raty kredytów", "exp") }, true);
+}
 async function toggleInstallment(loan, inst) {
   if (inst.paid) {
-    inst.paid = false;
+    let removeTx = false;
     if (inst.txId) {
-      state.transactions = state.transactions.filter(t => t.id !== inst.txId);
-      inst.txId = null;
-      commit("Rata cofnięta – usunięto też wydatek z finansów");
-    } else commit("Rata oznaczona jako niezapłacona");
+      const k = await ask("Cofnięcie raty", "Ta rata ma wydatek w transakcjach. Usunąć go też?",
+        [{ key: "no", label: "Anuluj", variant: "ghost" }, { key: "keep", label: "Zostaw wydatek", variant: "ghost" }, { key: "del", label: "Usuń wydatek", variant: "danger" }]);
+      if (!k || k === "no") { refresh(); return; }
+      removeTx = k === "del";
+    }
+    inst.paid = false;
+    if (removeTx) state.transactions = state.transactions.filter(t => t.id !== inst.txId);
+    inst.txId = null;
+    commit(removeTx ? "Rata cofnięta – usunięto też wydatek" : "Rata oznaczona jako niezapłacona");
     return;
   }
   const k = await ask("Zapłacona rata", `${loan.name}: ${fmt(inst.amount)} (termin ${dateLabel(inst.date)}).\nCzy dodać ten wydatek do transakcji?`,
@@ -24,11 +34,9 @@ async function toggleInstallment(loan, inst) {
   if (!k || k === "no") { refresh(); return; }
   inst.paid = true;
   if (k === "tx") {
-    const n = loanStats(loan).inst.indexOf(inst) + 1;
-    const cat = state.categories.find(c => c.name === "Raty kredytów") ? "Raty kredytów" : state.categories.find(c => c.kind === "exp")?.name;
-    const t = addTransaction({ date: inst.date <= today() ? inst.date : today(), amount: -inst.amount, name: loan.name, desc: `Rata ${n}/${loan.installments.length}`, category: cat }, true);
-    inst.txId = t.id;
-  }
+    const m = findMatchingTx(inst.amount, inst.date <= today() ? inst.date : today(), [pickCategory("Raty kredytów", "exp")], 10);
+    inst.txId = m ? m.id : installmentTx(loan, inst).id;
+  } else inst.noTx = true;
   commit("Rata zapłacona");
 }
 
@@ -78,7 +86,7 @@ function scheduleModal(loanId) {
         <td style="width:180px"><input type="date" data-f="date" data-i="${i.id}" value="${i.date}"></td>
         <td class="r" style="width:150px"><input type="text" inputmode="decimal" data-f="amount" data-i="${i.id}" value="${String(i.amount).replace(".", ",")}" style="text-align:right"></td>
         <td class="c"><input type="checkbox" data-f="paid" data-i="${i.id}" ${i.paid ? "checked" : ""}></td>
-        <td class="r">${i.txId ? '<span class="tag acc">w finansach</span> ' : ""}<button class="ibtn danger" data-f="del" data-i="${i.id}" title="Usuń ratę">${ICON.del}</button></td></tr>`).join("")
+        <td class="r">${i.txId ? '<span class="tag acc">w transakcjach</span> ' : i.paid ? `<button class="ibtn" data-f="addtx" data-i="${i.id}" title="Dodaj wydatek do transakcji">${ICON.list}</button> ` : ""}<button class="ibtn danger" data-f="del" data-i="${i.id}" title="Usuń ratę">${ICON.del}</button></td></tr>`).join("")
     }</tbody></table></div>`;
   };
   const m = openModal(`${modalHead("Harmonogram rat")}<div class="body"></div><footer><button class="btn ghost" data-add>Dodaj ratę</button><button class="btn" data-close>Gotowe</button></footer>`, true);
@@ -93,8 +101,9 @@ function scheduleModal(loanId) {
     if (f === "paid") { e.target.checked = inst.paid; await toggleInstallment(loan, inst); draw(); }
   });
   m.el.addEventListener("click", async e => {
-    const b = e.target.closest("[data-f=del]"), add = e.target.closest("[data-add]");
+    const b = e.target.closest("[data-f=del]"), add = e.target.closest("[data-add]"), tx = e.target.closest("[data-f=addtx]");
     const loan = state.loans.find(l => l.id === loanId);
+    if (tx) { const inst = loan.installments.find(i => i.id === tx.dataset.i); inst.txId = installmentTx(loan, inst).id; inst.noTx = false; commit("Dodano wydatek do transakcji"); draw(); return; }
     if (b) {
       if (!(await confirmDelete("tę ratę"))) return;
       loan.installments = loan.installments.filter(i => i.id !== b.dataset.i);
@@ -106,6 +115,32 @@ function scheduleModal(loanId) {
       commit(); draw();
     }
   });
+}
+
+/** Zapłacone raty bez transakcji. Najpierw łączymy je z istniejącymi wpisami (np. z Excela), resztę pokazujemy do przejrzenia. */
+function missingInstallmentTx() {
+  const from = monthOf(addMonths(thisMonth() + "-01", -2)) + "-01";
+  const cat = pickCategory("Raty kredytów", "exp");
+  const out = [];
+  for (const l of state.loans) for (const i of l.installments) {
+    if (!i.paid || i.txId || i.noTx || i.date < from) continue;
+    const m = findMatchingTx(i.amount, i.date, [cat], 10);
+    if (m) { i.txId = m.id; continue; }
+    out.push({ l, i });
+  }
+  return out;
+}
+function reviewInstallments() {
+  const list = missingInstallmentTx();
+  saveLocal();
+  reviewMissingModal("Zapłacone raty bez wydatku w transakcjach",
+    "Zaznaczone dopiszę do transakcji jako wydatek „Raty kredytów”. Jeśli ratę masz już wpisaną ręcznie pod inną nazwą, odznacz ją.",
+    list.map(x => ({ ...x, date: x.i.date, label: x.l.name, amount: -x.i.amount })),
+    res => {
+      let n = 0;
+      for (const r of res) { if (r.add) { r.i.txId = installmentTx(r.l, r.i).id; n++; } else r.i.noTx = true; }
+      commit(`Dodano do transakcji: ${plural(n, "rata", "raty", "rat")}`);
+    });
 }
 
 PAGES.kredyty = {
@@ -149,7 +184,9 @@ PAGES.kredyty = {
     });
     const loanCols = state.loans.map(l => ({ key: l.id, label: l.name, type: "money", get: r => r[l.id] || null, sort: false }));
 
+    const missingInst = missingInstallmentTx();
     root.innerHTML = pageHead(this, btn("newLoan", "Nowy kredyt") + btn("csvMonths", "Eksport CSV", "ghost") + (state.settings.loanPass ? btn("lock", "Ukryj kredyty", "ghost") : "")) +
+      (missingInst.length ? `<div class="banner"><span><b>${plural(missingInst.length, "zapłacona rata", "zapłacone raty", "zapłaconych rat")} bez wydatku w transakcjach</b> – saldo konta może się przez to nie zgadzać.</span>${btn("reviewInst", "Przejrzyj")}</div>` : "") +
       (state.settings.loanPass ? "" : `<div class="banner"><span>Kredyty są widoczne dla każdego, kto ma dostęp do aplikacji. Ustaw hasło, żeby je ukryć np. przy pokazywaniu aplikacji.</span>${btn("goPrivacy", "Ustaw hasło")}</div>`) +
       (overdue.length ? `<div class="banner"><span><b>Zaległe raty: ${overdue.length}</b> na kwotę ${fmt(sum(overdue, i => i.amount))} – jeśli są zapłacone, odhacz je w harmonogramie.</span>${btn("goOverdue", "Pokaż", "ghost", `data-id="${overdue[0].loanId}"`)}</div>` : "") +
       stats([
@@ -185,6 +222,7 @@ PAGES.kredyty = {
   },
   actions: {
     newLoan: () => loanForm(),
+    reviewInst: () => reviewInstallments(),
     goPrivacy: () => { location.hash = "#/ustawienia"; },
     editLoan: id => loanForm(state.loans.find(l => l.id === id)),
     schedule: id => scheduleModal(id),
@@ -315,6 +353,37 @@ const simpleList = (collKey, labelWhat) => ({
 });
 const EARN = simpleList("legoEarnings", "Co sprzedano?"), INV = simpleList("legoInvest", "Co kupiono?"), ADJ = simpleList("legoAdjustments", "Opis korekty");
 
+/* Wpłata na lokatę = pieniądze schodzą z konta; wypłata z lokaty = wracają na konto.
+   Takie operacje mają swój odpowiednik w transakcjach (kategoria-transfer), żeby saldo konta się zgadzało. */
+const depositMovesAccount = type => type === "Wpłata" || type === "Wypłata";
+const pickCategory = (wanted, kind) => state.categories.some(c => c.name === wanted) ? wanted : (state.categories.find(c => c.kind === kind) || {}).name;
+
+/** Tworzy, aktualizuje albo usuwa transakcję powiązaną z operacją na lokacie. */
+function syncDepositTx(e, wantTx) {
+  const tx = e.txId && state.transactions.find(t => t.id === e.txId);
+  if (!wantTx || !depositMovesAccount(e.type)) {
+    if (tx && !tx.legacy) state.transactions = state.transactions.filter(t => t.id !== tx.id);
+    e.txId = null;
+    return;
+  }
+  const data = {
+    date: e.date || today(), name: e.what || e.type, desc: "Lokata · " + e.type,
+    amount: round2(e.type === "Wpłata" ? -Math.abs(e.amount) : Math.abs(e.amount)),
+    category: pickCategory(e.type === "Wpłata" ? "Wpłata na oszczędności" : "Wypłata z oszczędności", "trans")
+  };
+  if (tx) Object.assign(tx, data);
+  else e.txId = addTransaction(data, true).id;
+}
+
+/** Szuka transakcji, która już opisuje tę operację (ta sama kwota, data ±3 dni) – żeby nie dublować. */
+function findMatchingTx(amount, date, catNames, days = 3) {
+  const linked = new Set([...state.deposit.entries.map(e => e.txId), ...state.loans.flatMap(l => l.installments.map(i => i.txId))].filter(Boolean));
+  const t0 = new Date(date + "T12:00:00");
+  return state.transactions.find(t => !linked.has(t.id) && catNames.includes(t.category) &&
+    Math.abs(Math.abs(t.amount) - Math.abs(amount)) <= Math.max(2, Math.abs(amount) * 0.02) &&
+    Math.abs(new Date(t.date + "T12:00:00") - t0) <= days * 864e5);
+}
+
 function depositForm(entry) {
   formModal({
     title: entry ? "Edycja operacji" : "Nowa operacja na lokacie",
@@ -322,16 +391,56 @@ function depositForm(entry) {
       { key: "type", label: "Typ", type: "select", options: ["Wpłata", "Wypłata", "Zakup", "Odsetki", "Korekta"] },
       { key: "date", label: "Data", type: "date" },
       { key: "amount", label: "Kwota (zł)", type: "money", required: true },
-      { key: "what", label: "Opis", required: true, placeholder: "np. Wpłata z LEGO, Wypłata na raty" }
+      { key: "what", label: "Opis", required: true, placeholder: "np. Wpłata z LEGO, Wypłata na raty" },
+      { key: "toTx", label: "Pokaż w transakcjach (wpłata zdejmuje pieniądze z konta, wypłata je dodaje)", type: "check", span: 2 }
     ],
-    values: entry ? { ...entry, amount: Math.abs(entry.amount) } : { type: "Wpłata", date: today() },
+    values: entry ? { ...entry, amount: Math.abs(entry.amount), toTx: !!entry.txId } : { type: "Wpłata", date: today(), toTx: true },
     onSave: v => {
       const signed = ["Wypłata", "Zakup"].includes(v.type) ? -Math.abs(v.amount) : v.type === "Korekta" ? v.amount : Math.abs(v.amount);
-      if (entry) Object.assign(entry, { ...v, amount: signed });
-      else state.deposit.entries.push({ id: uid(), ...v, amount: signed });
+      const toTx = v.toTx; delete v.toTx;
+      let e = entry;
+      if (e) Object.assign(e, { ...v, amount: signed });
+      else { e = { id: uid(), ...v, amount: signed, txId: null }; state.deposit.entries.push(e); }
+      if (toTx && !e.txId && depositMovesAccount(e.type)) {          // może już jest wpisana ręcznie w transakcjach?
+        const m = findMatchingTx(e.amount, e.date || today(), ["Wpłata na oszczędności", "Wypłata z oszczędności"]);
+        if (m) e.txId = m.id;
+      }
+      syncDepositTx(e, toTx);
+      e.noTx = !toTx;
       commit(`Saldo lokaty: ${fmt(depositBalance())}`);
     }
   });
+}
+
+/** Lista operacji/rat do przejrzenia: zaznaczone trafiają do transakcji, odznaczone już nie będą proponowane. */
+function reviewMissingModal(title, intro, items, onApply) {
+  const m = openModal(`${modalHead(title)}<div class="body"><p class="hint" style="margin-bottom:12px">${esc(intro)}</p>
+    <div class="tbl-wrap"><table><thead><tr><th class="c" style="width:50px">Dodaj</th><th>Data</th><th>Opis</th><th class="r">Kwota</th></tr></thead><tbody>${
+      items.map((it, i) => `<tr><td class="c"><input type="checkbox" data-i="${i}" checked></td><td>${dateLabel(it.date)}</td><td class="strong">${esc(it.label)}</td><td class="r">${fmtS(it.amount)}</td></tr>`).join("")
+    }</tbody></table></div></div>
+    <footer><button class="btn ghost" data-close>Anuluj</button><button class="btn" data-apply>Zapisz wybór</button></footer>`, true);
+  m.el.querySelector("[data-apply]").addEventListener("click", () => {
+    const checked = new Set([...m.el.querySelectorAll("input[data-i]")].filter(c => c.checked).map(c => Number(c.dataset.i)));
+    onApply(items.map((it, i) => ({ ...it, add: checked.has(i) })));
+    m.close();
+  });
+}
+const missingDepositTx = () => state.deposit.entries.filter(e => e.date && !e.txId && !e.noTx && depositMovesAccount(e.type));
+function reviewDeposit() {
+  const list = missingDepositTx();
+  reviewMissingModal("Operacje z lokaty bez transakcji",
+    "Zaznaczone dopiszę do transakcji jako transfer (wpłata zdejmuje pieniądze z konta, wypłata dodaje). Jeśli taka transakcja już jest wpisana ręcznie, odznacz ją – nie będzie więcej proponowana.",
+    list.map(e => ({ e, date: e.date, label: `${e.type}: ${e.what}`, amount: e.type === "Wpłata" ? -Math.abs(e.amount) : Math.abs(e.amount) })),
+    res => {
+      let n = 0;
+      for (const r of res) {
+        if (r.add) {
+          const match = findMatchingTx(r.e.amount, r.e.date, ["Wpłata na oszczędności", "Wypłata z oszczędności"]);
+          if (match) r.e.txId = match.id; else { syncDepositTx(r.e, true); n++; }
+        } else r.e.noTx = true;
+      }
+      commit(`Dodano do transakcji: ${n}`);
+    });
 }
 
 PAGES.lokata = {
@@ -344,7 +453,9 @@ PAGES.lokata = {
     const earn = state.legoEarnings.map((e, i) => ({ ...e, lp: i + 1 })), inv = state.legoInvest.map((e, i) => ({ ...e, lp: i + 1 }));
     const E = sum(state.legoEarnings, e => e.amount), I = sum(state.legoInvest, e => e.amount), A = sum(state.legoAdjustments, e => e.amount);
     const acts = (p) => r => ibtn(p + "Edit", r.id, "edit", "Edytuj") + ibtn(p + "Del", r.id, "del", "Usuń", true);
+    const missing = missingDepositTx();
     root.innerHTML = pageHead(this, btn("depAdd", "Operacja na lokacie") + btn("depStart", "Saldo początkowe", "ghost")) +
+      (missing.length ? `<div class="banner"><span><b>${plural(missing.length, "operacja", "operacje", "operacji")} z lokaty nie ma w transakcjach</b> – dlatego saldo konta może się nie zgadzać.</span>${btn("depReview", "Przejrzyj")}</div>` : "") +
       stats([stat("Saldo lokaty", fmt(depositBalance()), "", `start: ${fmt(state.deposit.start)}`),
              stat("Zarobione na LEGO", fmt(E), "pos", plural(state.legoEarnings.length, "pozycja", "pozycje", "pozycji")),
              stat("Zainwestowane w LEGO (moje)", fmt(I), "neg", plural(state.legoInvest.length, "pozycja", "pozycje", "pozycji")),
@@ -353,6 +464,8 @@ PAGES.lokata = {
         ${renderTable("dep", [{ key: "lp", label: "Lp.", type: "num", width: "64px" }, { key: "date", label: "Data", type: "date", width: "100px" },
           { key: "type", label: "Typ", type: "tag", tagCls: r => r.amount >= 0 ? "pos" : "neg" }, { key: "what", label: "Opis", strong: true },
           { key: "amount", label: "Kwota", type: "signed" }, { key: "saldo", label: "Saldo", type: "money", cls: () => "strong" },
+          { key: "tx", label: "W transakcjach", type: "html", cls: () => "c", sortVal: r => r.txId ? 1 : 0,
+            get: r => r.txId ? '<span class="tag acc">tak</span>' : depositMovesAccount(r.type) && r.date ? '<span class="muted">nie</span>' : '<span class="muted">—</span>' },
           { key: "a", label: "", type: "actions", render: acts("dep") }], dep, { sort: { key: "lp", dir: 1 } })}</div>
       <div class="grid-2 section">
         <div class="card"><div class="card-head"><div><h2>Zarobek z LEGO</h2><p>Razem: ${fmt(E)}</p></div>${btn("earnAdd", "Dodaj", "ghost")}</div>
@@ -369,7 +482,14 @@ PAGES.lokata = {
   actions: {
     depAdd: () => depositForm(),
     depEdit: id => depositForm(state.deposit.entries.find(e => e.id === id)),
-    depDel: async id => { const e = state.deposit.entries.find(x => x.id === id); if (await confirmDelete(`${e.what} (${fmtS(e.amount)})`)) { state.deposit.entries = state.deposit.entries.filter(x => x.id !== id); commit("Usunięto"); } },
+    depDel: async id => {
+      const e = state.deposit.entries.find(x => x.id === id);
+      if (!(await confirmDelete(`${e.what} (${fmtS(e.amount)})${e.txId ? " razem z transakcją" : ""}`))) return;
+      if (e.txId) state.transactions = state.transactions.filter(t => t.id !== e.txId || t.legacy);
+      state.deposit.entries = state.deposit.entries.filter(x => x.id !== id);
+      commit("Usunięto");
+    },
+    depReview: () => reviewDeposit(),
     depStart: () => formModal({ title: "Saldo początkowe lokaty", fields: [{ key: "start", label: "Saldo przed pierwszą operacją (zł)", type: "money", span: 2 }],
       values: { start: state.deposit.start }, onSave: v => { state.deposit.start = v.start; commit("Zapisano saldo początkowe"); } }),
     earnAdd: EARN.add, earnEdit: EARN.edit, earnDel: EARN.del,

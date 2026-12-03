@@ -102,7 +102,7 @@ PAGES.ustawienia = {
         <div class="card"><div class="card-head"><div><h2>Konta</h2><p>Saldo = saldo początkowe + wszystkie transakcje</p></div>${btn("addAcc", "Dodaj konto", "ghost")}</div>
           ${renderTable("set-acc", [{ key: "name", label: "Konto", strong: true },
             { key: "start", label: "Saldo początkowe", type: "html", sort: false, get: r => `<input type="text" inputmode="decimal" data-start="${esc(r.name)}" value="${String(r.start).replace(".", ",")}" style="text-align:right">` },
-            { key: "bal", label: "Saldo teraz", type: "money", get: r => accountBalance(r), cls: r => sign(accountBalance(r)) + " strong" },
+            { key: "bal", label: "Saldo teraz (możesz wpisać)", type: "html", sort: false, get: r => `<input type="text" inputmode="decimal" data-now="${esc(r.name)}" value="${String(round2(accountBalance(r))).replace(".", ",")}" style="text-align:right;font-weight:650">` },
             { key: "a", label: "", type: "actions", render: r => state.transactions.some(t => t.account === r.name) || state.accounts.length === 1 ? "" : ibtn("delAcc", r.name, "del", "Usuń", true) }],
             state.accounts, { free: true })}
         </div>
@@ -129,6 +129,13 @@ PAGES.ustawienia = {
       if (v === null) { toast("Saldo musi być liczbą"); refresh(); return; }
       state.accounts.find(a => a.name === inp.dataset.start).start = v;
       commit("Zapisano saldo początkowe");
+    }));
+    root.querySelectorAll("[data-now]").forEach(inp => inp.addEventListener("change", () => {
+      const v = parseMoney(inp.value, true);
+      if (v === null) { toast("Saldo musi być liczbą"); refresh(); return; }
+      const a = state.accounts.find(x => x.name === inp.dataset.now);
+      a.start = round2(a.start + (v - accountBalance(a)));
+      commit("Zapisano aktualne saldo");
     }));
     $("#setExpCat").addEventListener("change", e => { s.dinkaExpCat = e.target.value; commit("Zapisano"); });
     $("#setPayCat").addEventListener("change", e => { s.dinkaPayCat = e.target.value; commit("Zapisano"); });
