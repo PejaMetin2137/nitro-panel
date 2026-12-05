@@ -69,7 +69,7 @@ PAGES.ustawienia = {
     root.innerHTML = pageHead(this, btn("backup", "Kopia zapasowa") + btn("importData", "Importuj dane", "ghost")) +
       `<div class="grid-2 section">
         <div class="card"><div class="card-head"><div><h2>Motyw</h2><p>Kolory całej aplikacji</p></div></div>
-          <div class="grid-4" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px">${THEMES.map(([k, l]) => {
+          <div class="theme-grid">${THEMES.map(([k, l]) => {
             const p = preview[k];
             return `<button class="theme-tile ${s.theme === k ? "on" : ""}" data-act="theme" data-id="${k}" style="background:${p[0]};color:${p[2]}">${l}</button>`;
           }).join("")}</div>

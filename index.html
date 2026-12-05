@@ -2,7 +2,11 @@
 <html lang="pl" data-theme="light" data-accent="green">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nitro Panel">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Nitro Panel – sklep, finanse i budżet</title>
 <style>
 /* =========================================================================
@@ -91,7 +95,7 @@ label.f.check { flex-direction:row; align-items:center; gap:10px; height:var(--h
 .span-2 { grid-column:span 2; } .span-3 { grid-column:span 3; } .span-4 { grid-column:span 4; } .span-all { grid-column:1/-1; }
 .stack { display:flex; flex-direction:column; gap:var(--gap); }
 @media (max-width: 1100px) { .grid-4 { grid-template-columns:repeat(2, minmax(0,1fr)); } .grid-6 { grid-template-columns:repeat(3, minmax(0,1fr)); } }
-@media (max-width: 820px) { .app { grid-template-columns:1fr; } aside { display:none; } .grid-2 { grid-template-columns:1fr; } }
+@media (max-width: 820px) { .grid-2 { grid-template-columns:1fr; } }
 
 /* ----- karty ----- */
 .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow); padding:18px; min-width:0; }
@@ -145,6 +149,8 @@ tfoot td { background:var(--surface-2); font-weight:700; border-top:1px solid va
 @keyframes fade { from { opacity:0 } }
 
 /* ----- motywy w ustawieniach ----- */
+.theme-grid { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+@media (max-width: 820px) { .theme-grid { grid-template-columns:repeat(3, minmax(0,1fr)); } }
 .theme-tile { height:72px; border-radius:var(--r-sm); border:2px solid var(--line); cursor:pointer; display:flex; flex-direction:column; justify-content:flex-end; padding:8px 10px; font:600 12.5px var(--font); text-align:left; }
 .theme-tile.on { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .swatch { height:var(--h); border-radius:var(--r-sm); border:2px solid transparent; cursor:pointer; color:#fff; font:600 12.5px var(--font); }
@@ -189,6 +195,45 @@ input[type=color] { padding:3px; height:var(--h); cursor:pointer; }
 .login { position:fixed; inset:0; display:grid; place-items:center; background:var(--bg); z-index:40; padding:20px; }
 .login .card { width:min(400px, 100%); padding:28px; }
 .login .brand { border:0; padding:0; height:auto; margin-bottom:20px; }
+
+/* ----- telefon: menu wysuwane z lewej + górny pasek ----- */
+.mobilebar, .backdrop { display:none; }
+@media (max-width: 820px) {
+  .app { grid-template-columns:1fr; height:100dvh; }
+  aside { position:fixed; top:0; bottom:0; left:0; width:min(300px, 86vw); z-index:45; transform:translateX(-105%); transition:transform .22s ease;
+          box-shadow:0 0 40px rgba(0,0,0,.25); padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+  aside.open { transform:none; }
+  .backdrop.show { display:block; position:fixed; inset:0; background:rgba(8,12,10,.45); z-index:44; }
+  .mobilebar { display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:30; height:calc(56px + env(safe-area-inset-top));
+               padding:env(safe-area-inset-top) 12px 0; background:var(--surface); border-bottom:1px solid var(--line); }
+  .mobilebar .menu-btn { width:44px; height:44px; border:1px solid var(--line); border-radius:10px; background:var(--surface-2); color:var(--text); font-size:20px; cursor:pointer; flex:none; }
+  .mobilebar b { font-size:16px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mobilebar .logo { width:28px; height:28px; border-radius:7px; background:var(--accent); color:var(--accent-ink); display:grid; place-items:center; font-weight:800; flex:none; }
+  .nav a { height:44px; font-size:15px; }
+  .page { padding:16px 12px calc(40px + env(safe-area-inset-bottom)); }
+  .page-head { flex-direction:column; align-items:stretch; gap:12px; }
+  .page-head h1 { font-size:20px; }
+  .toolbar { justify-content:stretch; }
+  .toolbar .btn, .toolbar select { flex:1 1 calc(50% - 8px); width:auto !important; min-width:0; }
+  .grid-4 { grid-template-columns:repeat(2, minmax(0,1fr)) !important; gap:10px; }
+  .stat { height:auto; min-height:84px; padding:12px 14px; gap:4px; }
+  .stat b { font-size:18px; }
+  .grid-6 { grid-template-columns:repeat(2, minmax(0,1fr)) !important; }
+  .grid-6 .span-3, .grid-6 .span-4 { grid-column:1/-1; }
+  .form-grid { grid-template-columns:1fr; }
+  .card { padding:14px; }
+  .card-head { flex-wrap:wrap; }
+  .card-head .toolbar { width:100%; }
+  .banner { flex-direction:column; align-items:stretch; }
+  .banner .btn { width:100%; }
+  .overlay { padding:8px; align-items:end; }
+  .modal { max-height:92dvh; border-radius:14px; }
+  .modal footer { flex-wrap:wrap; }
+  .modal footer .btn { flex:1 1 40%; width:auto; }
+  input, select, textarea { font-size:16px; }   /* iPhone nie powiększa wtedy strony przy wpisywaniu */
+  .tbl-wrap { max-height:none; }
+  .lockbox .row-gap { flex-wrap:wrap; } .lockbox input { width:100%; }
+}
 </style>
 </head>
 <body>
@@ -198,7 +243,11 @@ input[type=color] { padding:3px; height:var(--h); cursor:pointer; }
     <nav class="nav" id="nav"></nav>
     <div class="sync" id="syncStatus" data-act="goSync"><i></i><span>Tryb lokalny</span></div>
   </aside>
-  <main id="main"><div class="page" id="page"></div></main>
+  <main id="main">
+    <header class="mobilebar"><button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button><div class="logo">N</div><b id="mbTitle">Nitro Panel</b></header>
+    <div class="page" id="page"></div>
+  </main>
+  <div class="backdrop" id="backdrop"></div>
 </div>
 <div id="modals"></div>
 <div class="toast" id="toast"></div>
@@ -700,13 +749,25 @@ function pageHead(p, toolbar) {
   return `<div class="page-head"><div><h1>${esc(title)}</h1>${p.sub ? `<p>${esc(typeof p.sub === "function" ? p.sub() : p.sub)}</p>` : ""}</div><div class="toolbar">${toolbar || ""}</div></div>`;
 }
 
+/* Menu na telefonie */
+function setMenu(open) {
+  document.querySelector("aside").classList.toggle("open", open);
+  $("#backdrop").classList.toggle("show", open);
+}
+$("#menuBtn").addEventListener("click", () => setMenu(!document.querySelector("aside").classList.contains("open")));
+$("#backdrop").addEventListener("click", () => setMenu(false));
+document.addEventListener("click", e => { if (e.target.closest(".nav a") || e.target.closest("#syncStatus")) setMenu(false); });
+
 function go() {
+  setMenu(false);
   const id = (location.hash.match(/^#\/(\w+)/) || [])[1];
   ui.page = PAGES[id] ? id : "pulpit";
   const root = $("#page");
   root.innerHTML = "";
   PAGES[ui.page].render(root);
   renderNav();
+  const t = PAGES[ui.page].title;
+  $("#mbTitle").textContent = typeof t === "function" ? t() : t;
   $("#main").scrollTop = 0;
 }
 
@@ -2703,7 +2764,7 @@ PAGES.ustawienia = {
     root.innerHTML = pageHead(this, btn("backup", "Kopia zapasowa") + btn("importData", "Importuj dane", "ghost")) +
       `<div class="grid-2 section">
         <div class="card"><div class="card-head"><div><h2>Motyw</h2><p>Kolory całej aplikacji</p></div></div>
-          <div class="grid-4" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px">${THEMES.map(([k, l]) => {
+          <div class="theme-grid">${THEMES.map(([k, l]) => {
             const p = preview[k];
             return `<button class="theme-tile ${s.theme === k ? "on" : ""}" data-act="theme" data-id="${k}" style="background:${p[0]};color:${p[2]}">${l}</button>`;
           }).join("")}</div>

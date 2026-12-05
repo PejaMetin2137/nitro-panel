@@ -491,13 +491,25 @@ function pageHead(p, toolbar) {
   return `<div class="page-head"><div><h1>${esc(title)}</h1>${p.sub ? `<p>${esc(typeof p.sub === "function" ? p.sub() : p.sub)}</p>` : ""}</div><div class="toolbar">${toolbar || ""}</div></div>`;
 }
 
+/* Menu na telefonie */
+function setMenu(open) {
+  document.querySelector("aside").classList.toggle("open", open);
+  $("#backdrop").classList.toggle("show", open);
+}
+$("#menuBtn").addEventListener("click", () => setMenu(!document.querySelector("aside").classList.contains("open")));
+$("#backdrop").addEventListener("click", () => setMenu(false));
+document.addEventListener("click", e => { if (e.target.closest(".nav a") || e.target.closest("#syncStatus")) setMenu(false); });
+
 function go() {
+  setMenu(false);
   const id = (location.hash.match(/^#\/(\w+)/) || [])[1];
   ui.page = PAGES[id] ? id : "pulpit";
   const root = $("#page");
   root.innerHTML = "";
   PAGES[ui.page].render(root);
   renderNav();
+  const t = PAGES[ui.page].title;
+  $("#mbTitle").textContent = typeof t === "function" ? t() : t;
   $("#main").scrollTop = 0;
 }
 
