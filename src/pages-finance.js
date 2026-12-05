@@ -125,7 +125,8 @@ PAGES.pulpit = {
     const inst = state.loans.flatMap(l => l.installments.filter(i => monthOf(i.date) === m));
     const instPaid = sum(inst.filter(i => i.paid), i => i.amount), instAll = sum(inst, i => i.amount);
     const st = stock();
-    const stockValue = sum(st.filter(s => s.qty > 0 && s.bought > 0), s => s.spent / s.bought * s.qty);
+    const stockValue = sum(st, s => s.stockValue);
+    const legoProfit = sum(st, s => s.profit), legoSoldRevenue = sum(st, s => s.earned);
     const offers = state.listings;
     const soldM = state.sold.filter(s => monthOf(s.date) === m);
     const name = state.settings.dinkaName;
@@ -164,7 +165,7 @@ PAGES.pulpit = {
         stat("Wartość magazynu", fmt(stockValue), "", `${sum(st.filter(s => s.qty > 0), s => s.qty)} szt. na stanie`),
         stat("Wystawione oferty", String(offers.length), "", `wartość ofert: ${fmt(sum(offers, l => l.price))}`),
         stat("Sprzedane w tym miesiącu", String(soldM.length), "", fmt(sum(soldM, s => s.price))),
-        stat("Wynik z ruchu towaru", fmtS(sum(st, s => s.profit)), sign(sum(st, s => s.profit)), "uzyskane − wydane")
+        stat("Zysk ze sprzedanych (LEGO)", fmtS(legoProfit), sign(legoProfit), `ze sprzedaży za ${fmt(legoSoldRevenue)}`)
       ]) +
       `<div class="grid-2 section">
         <div class="card"><div class="card-head"><div><h2>Majątek</h2><p>Jak w tabeli „Suma ogólna kasy”</p></div><div class="toolbar">${btn("setBalance", "Ustaw saldo konta", "ghost")}${btn("goSettings", "Edytuj pozycje", "ghost")}</div></div>

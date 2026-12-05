@@ -85,15 +85,18 @@ PAGES.magazyn = {
   },
   columns: [
     { key: "code", label: "ID", strong: true, width: "110px" },
-    { key: "name", label: "Nazwa" },
+    { key: "name", label: "Nazwa", width: "24%" },
     { key: "kind", label: "Kategoria", type: "tag" },
     { key: "bought", label: "Kupione", type: "num" },
     { key: "soldQty", label: "Sprzedane", type: "num" },
     { key: "qty", label: "Na stanie", type: "num", cls: r => r.qty > 0 ? "strong" : "muted" },
     { key: "adj", label: "Korekta", type: "html", cls: () => "r muted", get: r => r.adj ? (r.adj > 0 ? "+" : "") + r.adj : "" },
     { key: "spent", label: "Wydane", type: "money" },
+    { key: "avgCost", label: "Śr. koszt szt.", type: "money", get: r => r.avgCost || null, cls: () => "muted" },
     { key: "earned", label: "Uzyskane", type: "money" },
-    { key: "profit", label: "Zysk", type: "signed" },
+    { key: "profit", label: "Zysk ze sprzedanych", type: "html", cls: () => "r", sortVal: r => r.profit,
+      get: r => r.soldQty ? `<span class="strong ${sign(r.profit)}" ${r.noCost ? 'title="Brak kupna w Ruchu – koszt nieznany"' : ""}>${fmtS(r.profit)}${r.noCost ? " *" : ""}</span>` : '<span class="muted">—</span>' },
+    { key: "stockValue", label: "Wartość stanu", type: "money", get: r => r.stockValue || null, cls: () => "muted" },
     { key: "a", label: "", type: "actions", render: r => ibtn("moves", r.code, "list", "Pokaż ruchy") }
   ],
   update() {
@@ -101,9 +104,9 @@ PAGES.magazyn = {
     const on = st.filter(s => s.qty > 0);
     $("#mgStats").innerHTML = stats([
       stat("Pozycji na stanie", String(on.length), "", `${sum(on, s => s.qty)} szt.`),
-      stat("Wydane łącznie", fmt(sum(st, s => s.spent)), "neg"),
-      stat("Uzyskane łącznie", fmt(sum(st, s => s.earned)), "pos"),
-      stat("Zysk / strata", fmtS(sum(st, s => s.profit)), sign(sum(st, s => s.profit)), "uzyskane − wydane")
+      stat("Wartość towaru na stanie", fmt(sum(st, s => s.stockValue)), "", "po cenie zakupu"),
+      stat("Sprzedane za", fmt(sum(st, s => s.earned)), "pos", `koszt tych sztuk: ${fmt(sum(st, s => s.soldCost))}`),
+      stat("Zysk ze sprzedanych", fmtS(sum(st, s => s.profit)), sign(sum(st, s => s.profit)), st.some(s => s.noCost) ? "* część bez kosztu zakupu w Ruchu" : "przychód − koszt sprzedanych sztuk")
     ]);
     $("#mgFilters").innerHTML = filterBar("magazyn", [
       { key: "kind", label: "Kategoria", options: [["", "Wszystkie"], ["Zestaw", "Zestawy"], ["Minifigurka", "Minifigurki"], ["Inne", "Inne"]] },
@@ -187,7 +190,7 @@ listPage({
     const b = rows.filter(r => r.type === "Kupno"), s = rows.filter(r => r.type === "Sprzedaż");
     return [stat("Ruchów", String(rows.length)), stat("Kupno", fmt(sum(b, r => r.qty * r.price)), "neg", `${sum(b, r => r.qty)} szt.`),
             stat("Sprzedaż", fmt(sum(s, r => r.qty * r.price)), "pos", `${sum(s, r => r.qty)} szt.`),
-            stat("Bilans", fmtS(sum(s, r => r.qty * r.price) - sum(b, r => r.qty * r.price)), sign(sum(s, r => r.qty * r.price) - sum(b, r => r.qty * r.price)))];
+            (() => { const p = sum(stock(), x => x.profit); return stat("Zysk ze sprzedanych", fmtS(p), sign(p), "przychód − koszt sprzedanych sztuk"); })()];
   },
   actions: {
     buy: () => moveForm("Kupno"), sell: () => moveForm("Sprzedaż"),

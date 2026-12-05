@@ -258,7 +258,13 @@ function stock() {
   const adj = new Map(state.catalog.filter(c => c.stockAdj).map(c => [normCode(c.code), c.stockAdj]));
   return [...map.values()].map(s => {
     const a = adj.get(s.code) || 0;
-    return { ...s, id: s.code, name: catalogName(s.code), kind: itemKind(s.code), adj: a, qty: s.bought - s.soldQty + a, profit: s.earned - s.spent };
+    const qty = s.bought - s.soldQty + a;
+    // Zysk liczony tylko ze SPRZEDANYCH sztuk: przychód − (sprzedane szt. × średni koszt zakupu sztuki).
+    // Towar, który jeszcze leży, nie jest stratą – to „wartość magazynu” (szt. na stanie × średni koszt).
+    const avgCost = s.bought > 0 ? s.spent / s.bought : 0;
+    const soldCost = s.soldQty * avgCost;
+    return { ...s, id: s.code, name: catalogName(s.code), kind: itemKind(s.code), adj: a, qty, avgCost, soldCost,
+             profit: s.soldQty > 0 ? s.earned - soldCost : 0, stockValue: Math.max(qty, 0) * avgCost, noCost: s.soldQty > 0 && !s.bought };
   });
 }
 
