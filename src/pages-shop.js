@@ -236,20 +236,22 @@ listPage({
 function sellListing(id) {
   const l = state.listings.find(x => x.id === id);
   formModal({
-    title: `Sprzedaż: ${l.code} ${l.name}`,
+    title: `Przenieś do sprzedanych: ${l.code} ${l.name}`,
     fields: [
       { key: "date", label: "Data sprzedaży", type: "date", required: true },
       { key: "price", label: "Cena sprzedaży (zł)", type: "money", required: true },
       { key: "platform", label: "Gdzie sprzedano", type: "select", options: PLATFORMS },
       { key: "qty", label: "Ilość", type: "int", min: 1 },
+      { key: "cost", label: "Koszt zakupu sztuki (zł) – z magazynu, możesz zmienić", type: "money", span: 2 },
       { key: "toMoves", label: "Dodaj sprzedaż do Ruchu (magazyn)", type: "check", span: 2 },
       { key: "toFinance", label: "Dodaj przychód do transakcji (finanse)", type: "check", span: 2 }
     ],
-    values: { date: today(), price: l.price, platform: "Vinted", qty: 1, toMoves: l.kind === "Zestaw" || l.kind === "Minifigurka", toFinance: true },
-    saveLabel: "Sprzedane",
+    values: { date: today(), price: l.price, platform: "Vinted", qty: 1, toMoves: l.kind === "Zestaw" || l.kind === "Minifigurka", toFinance: true,
+              cost: round2((stock().find(s => s.code === normCode(l.code)) || {}).avgCost || 0) || "" },
+    saveLabel: "Przenieś do sprzedanych",
     onSave: v => {
       const qty = v.qty || 1;
-      state.sold.push({ id: uid(), date: v.date, code: l.code, name: l.name, kind: l.kind, price: v.price, platform: v.platform });
+      state.sold.push({ id: uid(), date: v.date, code: l.code, name: l.name, kind: l.kind, price: v.price, cost: round2((v.cost || 0) * qty), platform: v.platform, note: l.comment || "" });
       if (v.toMoves) state.moves.push({ id: uid(), date: v.date, type: "Sprzedaż", code: l.code, qty, price: round2(v.price / qty), comment: v.platform });
       if (v.toFinance && v.price > 0) addTransaction({ date: v.date, amount: v.price, name: `${l.code} ${l.name}`.trim(), desc: `${l.kind} · ${v.platform}`, category: legoCategory("inc") }, true);
       state.listings = state.listings.filter(x => x.id !== id);
@@ -259,9 +261,10 @@ function sellListing(id) {
 }
 const linkCell = url => url ? `<a class="lnk" href="${esc(/^https?:\/\//i.test(url) ? url : "https://" + url)}" target="_blank" rel="noopener">Otwórz ↗</a>` : '<span class="muted">—</span>';
 listPage({
-  id: "wystawione", key: "listings", title: "Wystawione", sub: "Przedmioty aktualnie wystawione w sklepie · ✓ odhaczasz bezpośrednio w tabeli",
+  id: "wystawione", key: "listings", title: "Wystawione", sub: "Aktualne oferty · „Sprzedane →” przenosi rzecz do zakładki Sprzedane",
   badge: () => state.listings.length || "", addLabel: "Nowa oferta",
   columns: [
+    { key: "sell", label: "", type: "html", sort: false, get: r => `<button class="rowbtn" data-act="sellIt" data-id="${esc(r.id)}">Sprzedane →</button>` },
     { key: "kind", label: "Rodzaj", type: "tag" },
     { key: "code", label: "ID", strong: true },
     { key: "name", label: "Nazwa", sub: r => r.comment },
@@ -287,7 +290,7 @@ listPage({
   defaults: () => ({ kind: "Zestaw" }),
   onChange: codeAutofill,
   afterSave: it => rememberInCatalog(it.code, it.name),
-  rowActions: r => ibtn("sellIt", r.id, "sell", "Sprzedane!"),
+  rowActions: r => ibtn("sellIt", r.id, "sell", "Przenieś do sprzedanych"),
   filters: [
     { key: "kind", label: "Rodzaj", options: [["", "Wszystkie"], ...KIND_OPTIONS.map(k => [k, k])] },
     { key: "todo", label: "Do zrobienia", options: [["", "Wszystkie"], ["photos", "Bez zdjęć"], ["packed", "Niezapakowane"], ["linkBL", "Bez linku BL"], ["linkVinted", "Bez linku Vinted"], ["linkOLX", "Bez linku OLX"]] },
