@@ -302,7 +302,8 @@ listPage({
                   stat("Z linkiem BL / Vinted / OLX", `${rows.filter(r => r.linkBL).length} / ${rows.filter(r => r.linkVinted).length} / ${rows.filter(r => r.linkOLX).length}`),
                   stat("Bez zdjęć", String(rows.filter(r => !r.photos).length), rows.some(r => !r.photos) ? "warn" : "pos"),
                   stat("Niezapakowane", String(rows.filter(r => !r.packed).length), rows.some(r => !r.packed) ? "warn" : "pos")],
-  actions: { sellIt: id => sellListing(id) }
+  toolbar: btn("restore", "Przywróć usunięte", "ghost"),
+  actions: { sellIt: id => sellListing(id), restore: () => openRestore("listings") }
 });
 
 /* =========================================================================

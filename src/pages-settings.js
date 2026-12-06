@@ -120,7 +120,7 @@ PAGES.ustawienia = {
           { key: "a", label: "", type: "actions", render: r => ibtn("editCat", r.name, "edit", "Edytuj") + ibtn("delCat", r.name, "del", "Usuń", true) }],
           catRows, { sort: { key: "group", dir: 1 } })}
       </div>
-      <div class="card"><div class="card-head"><div><h2>Dane</h2><p>${storageBroken ? '<span class="neg strong">Przeglądarka nie zapisuje danych – zrób eksport przed zamknięciem!</span>' : `Dane są w tej przeglądarce · ostatnia kopia: ${s.lastBackup ? dateLabel(s.lastBackup) : "nigdy"}`}</p></div></div>
+      <div class="card"><div class="card-head"><div><h2>Dane</h2><p>${storageBroken ? '<span class="neg strong">Przeglądarka nie zapisuje danych – zrób eksport przed zamknięciem!</span>' : `Dane są w tej przeglądarce · ostatnia kopia: ${s.lastBackup ? dateLabel(s.lastBackup) : "nigdy"}`}</p></div><div class="toolbar">${btn("restore", "Przywróć usunięte", "ghost")}</div></div>
         <div class="grid-4">${btn("backup", "Eksport kopii (JSON)", "", 'style="width:100%"')}${btn("importData", "Import kopii (JSON)", "ghost", 'style="width:100%"')}${btn("csvAll", "Transakcje do CSV", "ghost", 'style="width:100%"')}${btn("wipe", "Usuń wszystkie dane", "danger", 'style="width:100%"')}</div>
       </div>`;
 
@@ -179,6 +179,7 @@ PAGES.ustawienia = {
         }
       });
     },
+    restore: () => openRestore(),
     syncNow: () => cloudSyncNow(),
     logout: () => cloudLogout(),
     editCat: name => categoryForm(state.categories.find(c => c.name === name)),
