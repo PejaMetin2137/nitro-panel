@@ -2411,7 +2411,6 @@ function sellListing(id) {
     }
   });
 }
-const linkCell = url => url ? `<a class="lnk" href="${esc(/^https?:\/\//i.test(url) ? url : "https://" + url)}" target="_blank" rel="noopener">Otwórz ↗</a>` : '<span class="muted">—</span>';
 listPage({
   id: "wystawione", key: "listings", title: "Wystawione", sub: "Aktualne oferty · „Sprzedane →” przenosi rzecz do zakładki Sprzedane",
   badge: () => state.listings.length || "", addLabel: "Nowa oferta",
@@ -2422,9 +2421,6 @@ listPage({
     { key: "name", label: "Nazwa", sub: r => r.comment },
     { key: "photos", label: "Zdjęcia", type: "toggle" },
     { key: "packed", label: "Zapakowane", type: "toggle" },
-    { key: "linkBL", label: "BrickLink", type: "html", get: r => linkCell(r.linkBL), sortVal: r => r.linkBL ? 1 : 0 },
-    { key: "linkVinted", label: "Vinted", type: "html", get: r => linkCell(r.linkVinted), sortVal: r => r.linkVinted ? 1 : 0 },
-    { key: "linkOLX", label: "OLX", type: "html", get: r => linkCell(r.linkOLX), sortVal: r => r.linkOLX ? 1 : 0 },
     { key: "price", label: "Cena", type: "money", cls: () => "strong" }
   ],
   fields: [
@@ -2432,9 +2428,6 @@ listPage({
     { key: "code", label: "ID", required: true, list: "dl-codes" },
     { key: "name", label: "Nazwa", required: true, span: 2 },
     { key: "comment", label: "Opis (stan, braki)", type: "textarea", span: 2 },
-    { key: "linkBL", label: "Link BrickLink", type: "url", span: 2 },
-    { key: "linkVinted", label: "Link Vinted", type: "url", span: 2 },
-    { key: "linkOLX", label: "Link OLX", type: "url", span: 2 },
     { key: "price", label: "Cena w ofercie (zł)", type: "money" },
     { key: "photos", label: "Zdjęcia zrobione", type: "check" },
     { key: "packed", label: "Zapakowane", type: "check" }
@@ -2445,13 +2438,13 @@ listPage({
   rowActions: r => ibtn("sellIt", r.id, "sell", "Przenieś do sprzedanych"),
   filters: [
     { key: "kind", label: "Rodzaj", options: [["", "Wszystkie"], ...KIND_OPTIONS.map(k => [k, k])] },
-    { key: "todo", label: "Do zrobienia", options: [["", "Wszystkie"], ["photos", "Bez zdjęć"], ["packed", "Niezapakowane"], ["linkBL", "Bez linku BL"], ["linkVinted", "Bez linku Vinted"], ["linkOLX", "Bez linku OLX"]] },
+    { key: "todo", label: "Do zrobienia", options: [["", "Wszystkie"], ["photos", "Bez zdjęć"], ["packed", "Niezapakowane"]] },
     { key: "q", label: "Szukaj", type: "search", span: 2 }
   ],
   match: (r, f) => (!f("kind") || r.kind === f("kind")) && (!f("todo") || !r[f("todo")]),
   label: it => `${it.code} ${it.name}`,
   stats: rows => [stat("Ofert", String(rows.length), "", `wartość: ${fmt(sum(rows, r => r.price))}`),
-                  stat("Z linkiem BL / Vinted / OLX", `${rows.filter(r => r.linkBL).length} / ${rows.filter(r => r.linkVinted).length} / ${rows.filter(r => r.linkOLX).length}`),
+                  stat("Gotowe do wysyłki", String(rows.filter(r => r.photos && r.packed).length), "", "ze zdjęciami i zapakowane"),
                   stat("Bez zdjęć", String(rows.filter(r => !r.photos).length), rows.some(r => !r.photos) ? "warn" : "pos"),
                   stat("Niezapakowane", String(rows.filter(r => !r.packed).length), rows.some(r => !r.packed) ? "warn" : "pos")],
   toolbar: btn("restore", "Przywróć usunięte", "ghost"),
