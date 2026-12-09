@@ -255,8 +255,14 @@ function stock() {
     const key = normCode(c.code);
     if (!map.has(key)) map.set(key, { code: key, bought: 0, soldQty: 0, spent: 0, earned: 0 });
   }
+  for (const c of state.catalog) {             // ręcznie wpisany zysk
+    if (typeof c.profitManual !== "number") continue;
+    const key = normCode(c.code);
+    if (!map.has(key)) map.set(key, { code: key, bought: 0, soldQty: 0, spent: 0, earned: 0 });
+  }
   const adj = new Map(state.catalog.filter(c => c.stockAdj).map(c => [normCode(c.code), c.stockAdj]));
   const unitVal = new Map(state.catalog.filter(c => c.unitValue > 0).map(c => [normCode(c.code), c.unitValue]));
+  const profitMan = new Map(state.catalog.filter(c => typeof c.profitManual === "number").map(c => [normCode(c.code), c.profitManual]));
   return [...map.values()].map(s => {
     const a = adj.get(s.code) || 0;
     const qty = s.bought - s.soldQty + a;
@@ -266,8 +272,11 @@ function stock() {
     const soldCost = s.soldQty * avgCost;
     // Wartość stanu: ręcznie wpisana wartość sztuki (Magazyn → ołówek) albo średni koszt zakupu
     const uv = unitVal.get(s.code);
+    // Zysk można też wpisać ręcznie (Magazyn → klik w zysk) – np. gdy „sprzedaż” była tylko poprawką stanu
+    const pm = profitMan.get(s.code);
+    const profitAuto = s.soldQty > 0 ? s.earned - soldCost : 0;
     return { ...s, id: s.code, name: catalogName(s.code), kind: itemKind(s.code), adj: a, qty, avgCost, soldCost,
-             profit: s.soldQty > 0 ? s.earned - soldCost : 0, stockValue: Math.max(qty, 0) * (uv || avgCost), valueManual: !!uv,
+             profit: pm !== undefined ? pm : profitAuto, profitAuto, profitManual: pm !== undefined, stockValue: Math.max(qty, 0) * (uv || avgCost), valueManual: !!uv,
              noCost: s.soldQty > 0 && !s.bought };
   });
 }

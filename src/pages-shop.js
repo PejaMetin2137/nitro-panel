@@ -106,7 +106,7 @@ PAGES.magazyn = {
     { key: "avgCost", label: "Koszt szt.", type: "money", get: r => r.avgCost || null, cls: () => "muted" },
     { key: "earned", label: "Uzyskane", type: "money", extra: true },
     { key: "profit", label: "Zysk ze sprzedanych", type: "html", cls: () => "r", sortVal: r => r.profit,
-      get: r => r.soldQty ? `<button class="lnk" data-act="profitInfo" data-id="${esc(r.code)}" title="Suma po każdej sprzedaży: (cena sprzedaży szt. − koszt szt.) – kliknij, żeby zobaczyć wyliczenie"><span class="${sign(r.profit)}">${fmtS(r.profit)}${r.noCost ? " *" : ""}</span></button>` : '<span class="muted">—</span>' },
+      get: r => r.soldQty || r.profitManual ? `<button class="lnk" data-act="profitInfo" data-id="${esc(r.code)}" title="${r.profitManual ? "Zysk wpisany ręcznie" : "Suma po każdej sprzedaży: (cena sprzedaży szt. − koszt szt.)"} – kliknij, żeby zobaczyć wyliczenie lub zmienić"><span class="${sign(r.profit)}">${fmtS(r.profit)}${r.profitManual ? " ✎" : r.noCost ? " *" : ""}</span></button>` : '<span class="muted">—</span>' },
     { key: "stockValue", label: "Wartość stanu", type: "html", cls: () => "r", sortVal: r => r.stockValue,
       get: r => r.qty > 0 || r.valueManual ? `<span class="${r.valueManual ? "strong" : "muted"}" title="${r.valueManual ? "Wartość wpisana ręcznie" : "Liczona z kosztu zakupu"}">${fmt(r.stockValue)}${r.valueManual ? " ✎" : ""}</span>` : "" },
     { key: "a", label: "", type: "actions", render: r => ibtn("editValue", r.code, "edit", "Zmień wartość stanu") + ibtn("moves", r.code, "list", "Pokaż ruchy") }
@@ -120,7 +120,7 @@ PAGES.magazyn = {
       stat("Pozycji na stanie", String(on.length), "", `${sum(on, s => s.qty)} szt.`),
       stat("Wartość towaru na stanie", fmt(sum(st, s => s.stockValue)), "", st.some(s => s.valueManual) ? "część wartości wpisana ręcznie (✎)" : "po cenie zakupu"),
       stat("Sprzedane za", fmt(sum(st, s => s.earned)), "price", `koszt tych sztuk: ${fmt(sum(st, s => s.soldCost))}`),
-      stat("Zysk ze sprzedanych", fmtS(P), sign(P), st.some(s => s.noCost) ? "* część bez kosztu zakupu w Ruchu" : "suma: cena sprzedaży szt. − koszt szt.")
+      stat("Zysk ze sprzedanych", fmtS(P), sign(P), st.some(s => s.profitManual) ? "część wpisana ręcznie (✎)" : st.some(s => s.noCost) ? "* część bez kosztu zakupu w Ruchu" : "suma: cena sprzedaży szt. − koszt szt.")
     ]);
     $("#mgFilters").innerHTML = filterBar("magazyn", [
       { key: "kind", label: "Kategoria", options: [["", "Wszystkie"], ["Zestaw", "Zestawy"], ["Minifigurka", "Minifigurki"], ["Inne", "Inne"]] },
@@ -150,8 +150,27 @@ PAGES.magazyn = {
         ${renderTable("mg-profit", [{ key: "date", label: "Data", type: "date" }, { key: "qty", label: "Szt.", type: "num" },
           { key: "price", label: "Sprzedaż szt.", type: "money" }, { key: "cost", label: "Koszt szt.", type: "money", cls: () => "muted" },
           { key: "profit", label: "Zysk", type: "signed" }], rows,
-          { free: true, footer: `<td>Razem</td><td class="r">${sum(rows, r => r.qty)}</td><td></td><td></td><td class="r">${fmtS(sum(rows, r => r.profit))}</td>` })}</div>
-        <footer><button class="btn" data-close>Zamknij</button></footer>`, true);
+          { free: true, footer: `<td>Razem</td><td class="r">${sum(rows, r => r.qty)}</td><td></td><td></td><td class="r">${fmtS(sum(rows, r => r.profit))}</td>` })}
+        ${s.profitManual ? `<p class="hint" style="margin-top:12px">Teraz w magazynie liczy się zysk <b>wpisany ręcznie: ${fmtS(s.profit)}</b> (wyliczony byłby ${fmtS(s.profitAuto)}).</p>` : ""}</div>
+        <footer><button class="btn ghost" data-close>Zamknij</button><button class="btn" data-setprofit>Ustaw ręcznie</button></footer>`, true)
+        .el.querySelector("[data-setprofit]").addEventListener("click", e => { e.target.closest(".overlay").remove(); PAGES.magazyn.actions.setProfit(code); });
+    },
+    setProfit: code => {
+      const s = stock().find(x => x.code === code);
+      formModal({
+        title: `Zysk ze sprzedanych: ${code} ${s.name}`, saveLabel: "Zapisz zysk",
+        fields: [{ key: "profit", label: `Zysk (zł, może być na minusie) – puste = liczony automatycznie (${fmtS(s.profitAuto)})`, span: 2, placeholder: "np. 120 albo -30" }],
+        values: { profit: s.profitManual ? String(round2(s.profit)).replace(".", ",") : "" },
+        onSave: v => {
+          let c = state.catalog.find(x => normCode(x.code) === code);
+          if (v.profit === "") { if (c) delete c.profitManual; return void commit("Zysk liczony automatycznie"); }
+          const val = parseMoney(v.profit, true);
+          if (val === null) return "Wpisz liczbę, np. 120 albo -30.";
+          if (!c) { c = { code, name: s.name }; state.catalog.push(c); }
+          c.profitManual = round2(val);
+          commit(`Zysk ustawiony ręcznie: ${fmtS(c.profitManual)}`);
+        }
+      });
     },
     editValue: code => {
       const s = stock().find(x => x.code === code);
