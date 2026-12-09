@@ -14,7 +14,10 @@ const RESTORE_COLLECTIONS = [
   ["bigOrder", "Duże zamówienie", b => `${b.code} ${b.name}`, b => fmt(b.paid)],
   ["figMix", "Figurki mix", f => `${f.code} ${f.name}`, f => fmt(f.price)],
   ["instrMix", "Instrukcje mix", f => `${f.code} ${f.name || ""}`, f => fmt(f.price)],
-  ["boxMix", "Pudełka mix", f => `${f.code} ${f.name || ""}`, f => fmt(f.price)]
+  ["boxMix", "Pudełka mix", f => `${f.code} ${f.name || ""}`, f => fmt(f.price)],
+  ["cobi", "COBI", c => `${c.code} ${c.name || ""}`, c => fmt(c.soldPrice || c.value)],
+  ["homeItems", "Instrukcje itp. (dom)", h => `${h.code} ${h.name || ""}`, h => fmt(h.price)],
+  ["legoEarnings", "Zarobek z LEGO", e => e.what, e => fmt(e.amount)]
 ];
 const itemKey = (coll, it) => it.id || (coll === "catalog" ? "c:" + String(it.code).toLowerCase() : JSON.stringify(it));
 

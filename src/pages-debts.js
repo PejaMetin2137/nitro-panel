@@ -468,8 +468,8 @@ PAGES.lokata = {
             get: r => r.txId ? '<span class="tag acc">tak</span>' : depositMovesAccount(r.type) && r.date ? '<span class="muted">nie</span>' : '<span class="muted">—</span>' },
           { key: "a", label: "", type: "actions", render: acts("dep") }], dep, { sort: { key: "lp", dir: 1 } })}</div>
       <div class="grid-2 section">
-        <div class="card"><div class="card-head"><div><h2>Zarobek z LEGO</h2><p>Razem: ${fmt(E)}</p></div>${btn("earnAdd", "Dodaj", "ghost")}</div>
-          ${renderTable("earn", [{ key: "lp", label: "Lp.", type: "num", width: "56px" }, { key: "what", label: "Co?", strong: true }, { key: "amount", label: "Kwota", type: "money", cls: () => "pos" },
+        <div class="card"><div class="card-head"><div><h2>Zarobek z LEGO</h2><p>Razem: ${fmt(E)} · sprzedaże z zakładki Sprzedane dopisują się same</p></div>${btn("earnAdd", "Dodaj", "ghost")}</div>
+          ${renderTable("earn", [{ key: "lp", label: "Lp.", type: "num", width: "56px" }, { key: "what", label: "Co?", strong: true, sub: r => r.soldId ? "z zakładki Sprzedane" + (r.date ? " · " + dateLabel(r.date) : "") : "" }, { key: "amount", label: "Kwota", type: "money", cls: () => "pos" },
             { key: "a", label: "", type: "actions", render: acts("earn") }], earn)}</div>
         <div class="card"><div class="card-head"><div><h2>Inwestycja LEGO (moje)</h2><p>Razem: ${fmt(I)}</p></div>${btn("invAdd", "Dodaj", "ghost")}</div>
           ${renderTable("inv", [{ key: "lp", label: "Lp.", type: "num", width: "56px" }, { key: "what", label: "Co?", strong: true }, { key: "amount", label: "Kwota", type: "money", cls: () => "neg" },

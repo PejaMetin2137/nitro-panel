@@ -47,18 +47,9 @@ const TX_FIELDS = () => [
 ];
 
 /** Gdy wpiszesz nazwę, która już była – uzupełnij kategorię, konto i typ jak ostatnio. */
+// Wpisanie nazwy NIE zmienia już kategorii ani typu – wybierasz je sam.
 function txFormChange(changed, vals, api) {
   if (changed === "type" || changed === null) api.setOptions("category", categoryOptions(vals.type), true);
-  if (changed === "name" && !api.el.dataset.editing) {
-    const last = [...state.transactions].reverse().find(t => t.name.toLowerCase() === vals.name.toLowerCase());
-    if (last) {
-      const type = last.amount >= 0 ? "inc" : "exp";
-      api.set("type", type);
-      api.setOptions("category", categoryOptions(type), false);
-      api.set("category", last.category);
-      api.set("account", last.account);
-    }
-  }
 }
 
 function editTransaction(id) {
@@ -164,7 +155,7 @@ PAGES.pulpit = {
       stats([
         stat("Wartość magazynu", fmt(stockValue), "", `${sum(st.filter(s => s.qty > 0), s => s.qty)} szt. na stanie`),
         stat("Wystawione oferty", String(offers.length), "", `wartość ofert: ${fmt(sum(offers, l => l.price))}`),
-        stat("Sprzedane w tym miesiącu", String(soldM.length), "", fmt(sum(soldM, s => s.price))),
+        stat("Sprzedane w tym miesiącu (LEGO Star Wars)", String(soldM.length), "", fmt(sum(soldM, s => s.price))),
         stat("Zysk ze sprzedanych (LEGO)", fmtS(legoProfit), sign(legoProfit), `ze sprzedaży za ${fmt(legoSoldRevenue)}`)
       ]) +
       `<div class="grid-2 section">
@@ -229,12 +220,6 @@ PAGES.transakcje = {
     this.setType("exp");
     const q = $("#quick");
     $("#qType").addEventListener("click", e => { const b = e.target.closest("button"); if (b) this.setType(b.dataset.v); });
-    q.elements.name.addEventListener("change", () => {
-      const last = [...state.transactions].reverse().find(t => t.name.toLowerCase() === q.elements.name.value.trim().toLowerCase());
-      if (!last) return;
-      this.setType(last.amount >= 0 ? "inc" : "exp");
-      q.elements.category.value = last.category; q.elements.account.value = last.account;
-    });
     q.addEventListener("submit", e => { e.preventDefault(); this.quickAdd(); });
     $("#txTable").addEventListener("dblclick", e => { const b = e.target.closest("tr")?.querySelector("[data-act=edit]"); if (b) editTransaction(b.dataset.id); });
     this.update(root);

@@ -33,7 +33,7 @@ function emptyState() {
     assets: [], loans: [], dinka: [], deposit: { start: 0, entries: [] },
     legoEarnings: [], legoInvest: [], legoAdjustments: [],
     catalog: [], moves: [], listings: [], sold: [],
-    bigOrder: [], figMix: [], instrMix: [], boxMix: []
+    bigOrder: [], figMix: [], instrMix: [], boxMix: [], cobi: [], homeItems: []
   };
 }
 
@@ -45,7 +45,7 @@ function normalize(s) {
   out.settings = Object.assign(emptyState().settings, s.settings || {});
   out.deposit = Object.assign({ start: 0, entries: [] }, s.deposit || {});
   for (const k of ["categories", "accounts", "transactions", "assets", "loans", "dinka", "legoEarnings", "legoInvest",
-                   "legoAdjustments", "catalog", "moves", "listings", "sold", "bigOrder", "figMix", "instrMix", "boxMix", "shopExpenses"]) {
+                   "legoAdjustments", "catalog", "moves", "listings", "sold", "bigOrder", "figMix", "instrMix", "boxMix", "shopExpenses", "cobi", "homeItems"]) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
   if (!out.accounts.length) out.accounts = [{ name: "Konto", start: 0 }];
@@ -256,6 +256,7 @@ function stock() {
     if (!map.has(key)) map.set(key, { code: key, bought: 0, soldQty: 0, spent: 0, earned: 0 });
   }
   const adj = new Map(state.catalog.filter(c => c.stockAdj).map(c => [normCode(c.code), c.stockAdj]));
+  const unitVal = new Map(state.catalog.filter(c => c.unitValue > 0).map(c => [normCode(c.code), c.unitValue]));
   return [...map.values()].map(s => {
     const a = adj.get(s.code) || 0;
     const qty = s.bought - s.soldQty + a;
@@ -263,8 +264,11 @@ function stock() {
     // Towar, który jeszcze leży, nie jest stratą – to „wartość magazynu” (szt. na stanie × średni koszt).
     const avgCost = s.bought > 0 ? s.spent / s.bought : 0;
     const soldCost = s.soldQty * avgCost;
+    // Wartość stanu: ręcznie wpisana wartość sztuki (Magazyn → ołówek) albo średni koszt zakupu
+    const uv = unitVal.get(s.code);
     return { ...s, id: s.code, name: catalogName(s.code), kind: itemKind(s.code), adj: a, qty, avgCost, soldCost,
-             profit: s.soldQty > 0 ? s.earned - soldCost : 0, stockValue: Math.max(qty, 0) * avgCost, noCost: s.soldQty > 0 && !s.bought };
+             profit: s.soldQty > 0 ? s.earned - soldCost : 0, stockValue: Math.max(qty, 0) * (uv || avgCost), valueManual: !!uv,
+             noCost: s.soldQty > 0 && !s.bought };
   });
 }
 
@@ -467,7 +471,7 @@ const NAV = [
   ["Zobowiązania", ["kredyty", "dinka"]],
   ["Oszczędności", ["lokata"]],
   ["Sklep LEGO", ["magazyn", "ruch", "katalog", "wystawione", "sprzedane", "wydatki"]],
-  ["Lota i mixy", ["duze", "figurki", "instrukcje", "pudelka"]],
+  ["Lota i mixy", ["duze", "figurki", "instrukcje", "pudelka", "cobi", "dom"]],
   ["System", ["ustawienia"]]
 ];
 
@@ -539,7 +543,11 @@ function refreshDatalists() {
   }
   $("#dl-names").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
   $("#dl-groups").innerHTML = [...new Set(state.categories.map(c => c.group))].map(g => `<option value="${esc(g)}">`).join("");
+  let dl = document.getElementById("dl-cobi-series");
+  if (!dl) { dl = document.createElement("datalist"); dl.id = "dl-cobi-series"; document.body.appendChild(dl); }
+  dl.innerHTML = cobiSeries().map(x => `<option value="${esc(x)}">`).join("");
 }
+const cobiSeries = () => [...new Set(state.cobi.map(c => (c.series || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pl"));
 
 /* Jeden nasłuchiwacz kliknięć dla całej strony: przyciski mają data-act, strona ma mapę actions. */
 document.addEventListener("click", e => {
