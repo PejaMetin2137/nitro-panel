@@ -119,7 +119,7 @@ PAGES.magazyn = {
     $("#mgStats").innerHTML = stats([
       stat("Pozycji na stanie", String(on.length), "", `${sum(on, s => s.qty)} szt.`),
       stat("Wartość towaru na stanie", fmt(sum(st, s => s.stockValue)), "", st.some(s => s.valueManual) ? "część wartości wpisana ręcznie (✎)" : "po cenie zakupu"),
-      stat("Sprzedane za", fmt(sum(st, s => s.earned)), "pos", `koszt tych sztuk: ${fmt(sum(st, s => s.soldCost))}`),
+      stat("Sprzedane za", fmt(sum(st, s => s.earned)), "price", `koszt tych sztuk: ${fmt(sum(st, s => s.soldCost))}`),
       stat("Zysk ze sprzedanych", fmtS(P), sign(P), st.some(s => s.noCost) ? "* część bez kosztu zakupu w Ruchu" : "suma: cena sprzedaży szt. − koszt szt.")
     ]);
     $("#mgFilters").innerHTML = filterBar("magazyn", [
@@ -462,7 +462,7 @@ listPage({
     { key: "kind", label: "Rodzaj", type: "tag", get: r => r.kind || itemKind(r.code) },
     { key: "platform", label: "Gdzie", cls: () => "muted" },
     { key: "cost", label: "Koszt", type: "money", get: r => r.cost || null, cls: () => "muted" },
-    { key: "price", label: "Cena", type: "money", get: r => r.price || null, cls: () => "strong pos" },
+    { key: "price", label: "Cena", type: "money", get: r => r.price || null, cls: () => "strong price" },
     { key: "profit", label: "Zysk", type: "html", cls: () => "r", sortVal: r => r.cost ? r.price - r.cost : -1e9,
       get: r => r.cost && r.price ? `<span class="strong ${sign(r.price - r.cost)}">${fmtS(r.price - r.cost)}</span>` : '<span class="muted">—</span>' }
   ],
@@ -494,7 +494,7 @@ listPage({
     const withCost = rows.filter(r => r.cost && r.price);
     const profit = sum(withCost, r => r.price - r.cost);
     return [stat("Sprzedanych pozycji", String(rows.length), "", `${rows.filter(r => !r.price).length} bez ceny`),
-            stat("Suma sprzedaży", fmt(sum(rows, r => r.price)), "pos"),
+            stat("Suma sprzedaży", fmt(sum(rows, r => r.price)), "price"),
             stat("Zysk", fmtS(profit), sign(profit), `${withCost.length} pozycji ze znanym kosztem`),
             stat("W tym miesiącu", fmt(sum(m, r => r.price)), "", plural(m.length, "sprzedaż", "sprzedaże", "sprzedaży"))];
   },
@@ -707,7 +707,7 @@ listPage({
     { key: "series", label: "Seria", type: "tag" },
     { key: "complete", label: "Komplet", type: "toggle" },
     { key: "value", label: "Wartość", type: "money", get: r => r.value || null },
-    { key: "soldPrice", label: "Kwota sprzedaży", type: "money", get: r => r.soldPrice || null, cls: () => "strong pos" }
+    { key: "soldPrice", label: "Kwota sprzedaży", type: "money", get: r => r.soldPrice || null, cls: () => "strong price" }
   ],
   fields: [
     { key: "code", label: "Numer zestawu", required: true },
@@ -732,7 +732,7 @@ listPage({
     return [stat("Zestawów", String(rows.length), "", `${left.length} niesprzedanych`),
             stat("Komplet", `${rows.filter(r => r.complete).length} / ${rows.length}`, rows.some(r => !r.complete) ? "warn" : ""),
             stat("Wartość (niesprzedane)", fmt(sum(left, r => r.value))),
-            stat("Sprzedane za", fmt(sum(sold, r => r.soldPrice)), "pos", plural(sold.length, "zestaw", "zestawy", "zestawów"))];
+            stat("Sprzedane za", fmt(sum(sold, r => r.soldPrice)), "price", plural(sold.length, "zestaw", "zestawy", "zestawów"))];
   },
   sort: { key: "code", dir: 1 }
 });
